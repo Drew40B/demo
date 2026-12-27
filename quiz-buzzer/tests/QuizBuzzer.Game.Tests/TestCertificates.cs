@@ -20,12 +20,13 @@ public sealed class TestCertificates : IDisposable
         _authority = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(2));
     }
 
-    /// <summary>Issues a certificate with this name, valid for connections to this computer.</summary>
+    /// <summary>Issues a certificate with this name, also valid for connections to this computer.</summary>
     public ServiceCertificates Issue(string name)
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var request = new CertificateRequest($"CN={name}", key, HashAlgorithmName.SHA256);
         var hosts = new SubjectAlternativeNameBuilder();
+        hosts.AddDnsName(name);
         hosts.AddIpAddress(System.Net.IPAddress.Loopback);
         request.CertificateExtensions.Add(hosts.Build());
         request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(

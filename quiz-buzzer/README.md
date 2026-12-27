@@ -8,14 +8,14 @@ A live quiz game with physical and emulated buzzers. See [DESIGN.md](DESIGN.md) 
 docker compose up --build
 ```
 
-This creates the certificates on the first start, then runs Mosquitto, Redis and the game service. Only the broker's port, 8883, is reachable from outside. `docker compose down` stops everything, and adding `--volumes` also deletes the games and certificates.
+This creates the certificates on the first start, then runs Mosquitto, Redis, the game service, the device gateway and three emulated buzzers that press by themselves. There are no host controls yet, so games can only be played by the tests. Only the broker's port, 8883, is reachable from outside. `docker compose down` stops everything, and adding `--volumes` also deletes the games and certificates.
 
 To connect a Pico 2 W, see [firmware/README.md](firmware/README.md).
 
 ## Test it
 
 - `dotnet test` runs the unit and API tests. It needs Docker, for Redis.
-- `tests/compose/check.sh` starts a separate copy of the system and checks its encryption and permissions.
+- `tests/compose/check.sh` starts a separate copy of the system, checks its encryption and permissions, and plays full games with emulated buzzers. `dotnet test` skips those games.
 
 ## Code style
 

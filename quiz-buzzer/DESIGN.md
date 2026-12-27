@@ -4,7 +4,7 @@ A live quiz game with physical and emulated buzzers. Each player has either a Ra
 
 The game is deliberately simple. The interesting part is what sits behind it: **a service can be stopped in the middle of a game without losing a score.**
 
-> **Status:** design complete, game service complete with its rules, storage and gRPC API. Certificates, the broker and Docker Compose are in place. To finish [phase 4](#11-development-phases), a real Pico 2 W still has to connect.
+> **Status:** design complete, game service complete with its rules, storage and gRPC API. Emulated buzzers play full games through the whole system. Next: [phase 6](#11-development-phases), the host controls and scoreboard. A real Pico 2 W still has to connect, to finish phase 4.
 
 ## Contents
 
@@ -96,7 +96,7 @@ Mosquitto and Redis are used as supplied, with configuration only.
 The emulator stands in for hardware. Each emulated buzzer has its own MQTT connection, client certificate and topics, exactly like a Pico. Nothing else in the system can tell the difference, and the emulator has no other route to the game.
 
 - **In a browser:** a player opens the page and is given a free buzzer from a fixed pool, such as `web-07`. The page shows its ID, a button and a light.
-- **In automated tests:** a scripted mode presses buzzers without a browser.
+- **In automated tests:** a scripted mode presses buzzers without a browser. Each scripted buzzer presses at a random moment whenever it is open.
 
 ## 4. Messages and data
 
@@ -111,7 +111,9 @@ The emulator stands in for hardware. Each emulated buzzer has its own MQTT conne
 - Every ID is issued by the server side. A buzzer gets its ID when it is set up, and only repeats the IDs it was given. A press needs no ID, because a buzzer can win a round only once.
 - A **round ID** identifies one period when buzzers are open. A question can take several rounds: each wrong answer starts a new round with a new ID, so a late press from the previous round cannot count.
 - `state` is a retained message: the broker keeps the latest one and sends it to a buzzer as soon as it reconnects.
-- `status` uses MQTT's "last will" feature, so the broker reports a buzzer that disappears.
+- `status` uses MQTT's "last will" feature, so the broker reports a buzzer that disappears. It is also retained, so a gateway that restarts learns which buzzers are online and corrects any state that became old while it was away.
+- `press` and `state` are JSON, such as `{"roundId":"…","reactionMs":250}` and `{"assigned":true,"roundId":"…","open":true,"led":false}`. `status` is the plain text `online` or `offline`.
+- `open` is specific to each buzzer: it is false for a player who is locked out.
 - Buzzers do not know which game they are in, only whether they are assigned. The game service holds that, so moving a buzzer needs no change on the device.
 
 ### gRPC
@@ -296,13 +298,14 @@ The build plan lists what can be demonstrated. Phases are the smaller pieces of 
 | **2. Game rules and Redis** | 1 | Games, rounds, lockouts, scores and buzzer assignments stored in Redis, with the atomic claim script | Tests against a real Redis play a full game, and simultaneous presses always give exactly one winner | ✅ |
 | **3. Game service API** | 1 | gRPC operations for presses and host actions, and the live update stream | A test client plays a full game over gRPC, and a client that reconnects gets a full snapshot | ✅ |
 | **4. Certificates and broker** | 1 | Certificate setup container, Mosquitto with per-buzzer topic permissions, encrypted Redis and gRPC connections, Docker Compose, and the early Pico 2 W check | Compose starts with every connection encrypted, the broker refuses a buzzer that uses another's topics, and a Pico connects with its certificate | Pico check left |
-| **5. Gateway and scripted buzzers** | 1 | Device gateway, the emulator's scripted mode, and a Compose run on every pull request | Emulated buzzers play a full game from press to LED | Planned |
-| **6. Host and scoreboard** | 2 | Auth service, host login, host controls and public scoreboard | A signed-in host runs a game with scripted buzzers from a browser, and anyone can watch the scores | Planned |
-| **7. Browser buzzers** | 2 | The emulator's web page, buzzer pool, player cookies and rate limits | A host and several players complete a game using only browsers | Planned |
-| **8. Recovery test** | 3 | Automated test that kills and restarts the game service mid-round | The test passes on every pull request with scores and round intact | Planned |
-| **9. Kubernetes** | 4 | Kubernetes manifests, cert-manager, ingress and the MQTT load balancer, tested on `kind` | A full game runs on a local cluster | Planned |
-| **10. Azure** | 4 | Terraform, sign-in from GitHub with short-lived credentials, and deploy and destroy workflows | One workflow deploys to Azure and another destroys it | Planned |
-| **11. Real buzzer** | 5 | Pico 2 W firmware, button and LED | A physical buzzer plays against emulated ones | Planned |
+| **5. Gateway and scripted buzzers** | 1 | Device gateway, the emulator's scripted mode, and a Compose run on every pull request | Emulated buzzers play a full game from press to LED | ✅ |
+| **6. Host and scoreboard** | 2 | Auth service, host login, host controls and public scoreboard | A signed-in host runs a game with scripted buzzers from a browser, and anyone can watch the scores | Next |
+| **7. Sanity check** | 1–2 | Full review of the architecture and code so far: whether the design still fits, whether the code matches it, and security, failure handling, tests, readability and documentation | Every finding is fixed, or recorded here with the reason for leaving it, and all tests pass | Planned |
+| **8. Browser buzzers** | 2 | The emulator's web page, buzzer pool, player cookies and rate limits | A host and several players complete a game using only browsers | Planned |
+| **9. Recovery test** | 3 | Automated test that kills and restarts the game service mid-round | The test passes on every pull request with scores and round intact | Planned |
+| **10. Kubernetes** | 4 | Kubernetes manifests, cert-manager, ingress and the MQTT load balancer, tested on `kind` | A full game runs on a local cluster | Planned |
+| **11. Azure** | 4 | Terraform, sign-in from GitHub with short-lived credentials, and deploy and destroy workflows | One workflow deploys to Azure and another destroys it | Planned |
+| **12. Real buzzer** | 5 | Pico 2 W firmware, button and LED | A physical buzzer plays against emulated ones | Planned |
 
 ## 12. Decisions and trade-offs
 
