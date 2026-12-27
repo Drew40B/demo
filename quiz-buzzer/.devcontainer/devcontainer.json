@@ -1,0 +1,27 @@
+{
+  "name": "Quiz Buzzer",
+  "image": "mcr.microsoft.com/devcontainers/dotnet:3-10.0-noble",
+  "features": {
+    // Runs Docker Compose inside the container, separate from the host's Docker.
+    "ghcr.io/devcontainers/features/docker-in-docker:4": {},
+    // Provides the `claude` command in the container's terminal.
+    "ghcr.io/anthropics/devcontainer-features/claude-code:1": {}
+  },
+  "containerEnv": {
+    // Keep build output on the container's own disk. NuGet's build cache can be
+    // misread on folders shared from the host (seen with Rancher Desktop).
+    "ArtifactsPath": "/home/vscode/artifacts/quiz-buzzer"
+  },
+  "postCreateCommand": "dotnet restore",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "anthropic.claude-code",
+        "ms-dotnettools.csdevkit",
+        "ms-azuretools.vscode-containers",
+        "zxh404.vscode-proto3",
+        "github.vscode-github-actions"
+      ]
+    }
+  }
+}

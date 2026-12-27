@@ -1,0 +1,14 @@
+{
+  "folders": [{ "path": "." }],
+  "settings": {
+    "dotnet.defaultSolution": "QuizBuzzer.slnx",
+    "editor.formatOnSave": true,
+    "files.exclude": { "**/bin": true, "**/obj": true }
+  },
+  "extensions": {
+    "recommendations": [
+      "ms-vscode-remote.remote-containers",
+      "ms-dotnettools.csdevkit"
+    ]
+  }
+}

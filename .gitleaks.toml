@@ -1,0 +1,13 @@
+# Scans for secrets using the gitleaks defaults, and also for email addresses.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "email-address"
+description = "Email address"
+regex = '''[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}'''
+
+[[rules.allowlists]]
+description = "Git SSH addresses and reserved example domains"
+regexTarget = "match"
+regexes = ['''^git@github\.com$''', '''@example\.(com|org|net)$''']
