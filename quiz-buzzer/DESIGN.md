@@ -4,7 +4,7 @@ A live quiz game with physical and emulated buzzers. Each player has either a Ra
 
 The game is deliberately simple. The interesting part is what sits behind it: **a service can be stopped in the middle of a game without losing a score.**
 
-> **Status:** design complete, implementation not started. The code currently in this folder is an early draft that will be replaced.
+> **Status:** design complete, implementation not started.
 
 ## Contents
 
