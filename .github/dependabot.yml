@@ -1,0 +1,31 @@
+# Opens pull requests for new versions once a month, with one for each kind of dependency. The checks run on them as
+# usual. These versions are not covered and are updated by hand: the test images in scripts/check.sh, Redis in
+# RedisFixture.cs, and gitleaks in secret-scan.yml.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups:
+      actions: { patterns: ["*"] }
+
+  - package-ecosystem: nuget
+    directory: /quiz-buzzer
+    schedule: { interval: monthly }
+    groups:
+      nuget: { patterns: ["*"] }
+
+  - package-ecosystem: docker
+    directories:
+      - /quiz-buzzer
+      - /quiz-buzzer/deploy/certificates
+      - /quiz-buzzer/tests/compose
+    schedule: { interval: monthly }
+    groups:
+      docker: { patterns: ["*"] }
+
+  - package-ecosystem: docker-compose
+    directory: /quiz-buzzer
+    schedule: { interval: monthly }
+    groups:
+      compose: { patterns: ["*"] }

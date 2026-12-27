@@ -3,6 +3,7 @@ using QuizBuzzer.Web;
 using QuizBuzzer.Web.Components;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Logging.AddShortLogs();
 builder.Services.AddHealthChecks();
 builder.Services.AddCertificates();
 builder.Services.AddEncryptedPort();
