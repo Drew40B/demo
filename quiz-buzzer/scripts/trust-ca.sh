@@ -1,20 +1,29 @@
 #!/bin/bash
 # Optional: removes the browser warning, by trusting this project's certificate authority (CA). For macOS and Linux.
 #
-#   scripts/trust-ca.sh            Trust it. Reads quiz-buzzer-ca.crt from the current folder.
+#   scripts/trust-ca.sh            Trust it. Needs quiz-buzzer-ca.crt in the quiz-buzzer folder, see the README.
 #   scripts/trust-ca.sh --remove   Stop trusting it.
 #
 # Run this on the computer that has the browser, not in the dev container. It changes only your own user's settings.
 # Remove the CA when you have finished: whoever has its private key could imitate any website to your browser.
 set -euo pipefail
+cd "$(dirname "$0")/.."
 
 name="Quiz Buzzer CA"
 file=quiz-buzzer-ca.crt
 remove=false
 [ "${1:-}" != --remove ] || remove=true
 
+# VS Code sets this in the dev container.
+if [ "${REMOTE_CONTAINERS:-}" = true ]; then
+    echo "This is the dev container, which cannot change your browser. Run this in a terminal on your own computer." >&2
+    exit 1
+fi
+
 if ! $remove && ! openssl x509 -in $file -noout -subject 2>/dev/null | grep -q "$name"; then
-    echo "$file is missing, or is not this project's CA. The README says how to save it." >&2
+    echo "$PWD/$file is missing, or is not this project's CA." >&2
+    echo "Start the system, then save it with this command. If you use the dev container, run the command there:" >&2
+    echo "  docker compose cp web-app:/certificates/ca.crt $file" >&2
     exit 1
 fi
 

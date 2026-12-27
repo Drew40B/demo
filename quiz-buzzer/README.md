@@ -29,13 +29,13 @@ The buzzers `web-01`, `web-02` and `web-03` press by themselves. Add any of thes
 
 **Be careful:** your browser would then believe any website that this CA vouches for, and its private key is stored unencrypted in a Docker volume. Remove it when you have finished.
 
-1. Where Docker Compose runs, save the CA's certificate in this folder:
+1. Start the system. Then save the CA's certificate in this folder. If you use the dev container, do this there:
 
    ```sh
    docker compose cp web-app:/certificates/ca.crt quiz-buzzer-ca.crt
    ```
 
-2. On the computer that has the browser, not in the dev container, run this in the same folder:
+2. In a terminal on your own computer, **not in the dev container**, run this in the same folder:
 
    | System | Trust it | Stop trusting it |
    |---|---|---|
