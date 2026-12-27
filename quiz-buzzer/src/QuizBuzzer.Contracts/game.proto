@@ -1,0 +1,160 @@
+// The game service's API. Client and server code is generated from this file during the build.
+//
+// It is split into three services because each has different callers: only the device gateway submits
+// presses, and only a host controls games.
+//
+// Errors:
+//   INVALID_ARGUMENT     A required value is missing.
+//   NOT_FOUND            The game does not exist or has expired.
+//   FAILED_PRECONDITION  The rules do not allow the action now. The "game-rule-violation" trailer says why,
+//                        for example "QuestionInProgress".
+//   UNAVAILABLE          Redis cannot be reached or the service is stopping. Try again.
+
+syntax = "proto3";
+
+package quizbuzzer.game.v1;
+
+option csharp_namespace = "QuizBuzzer.Contracts";
+
+// Used by the device gateway.
+service PressService {
+  // A rejected press is a normal outcome, not an error.
+  rpc SubmitPress(SubmitPressRequest) returns (SubmitPressResponse);
+}
+
+// Used by the web app on behalf of a host. Every action returns the game as it is afterwards.
+service HostService {
+  rpc CreateGame(CreateGameRequest) returns (GameView);
+  // Allowed only between questions.
+  rpc AssignBuzzer(AssignBuzzerRequest) returns (GameView);
+  // Also removes the buzzer's score. Allowed only between questions.
+  rpc RemoveBuzzer(RemoveBuzzerRequest) returns (GameView);
+  // Starts the next question.
+  rpc OpenRound(OpenRoundRequest) returns (GameView);
+  // Marks the winner's answer. A wrong answer opens a new round, unless every player is locked out.
+  rpc MarkAnswer(MarkAnswerRequest) returns (GameView);
+  rpc SkipQuestion(SkipQuestionRequest) returns (GameView);
+  rpc EndGame(EndGameRequest) returns (GameView);
+}
+
+// Live updates. Each message holds whole games, never differences, so a client only has to keep the latest.
+// Changes made close together may arrive as one update.
+service UpdateService {
+  // Follows one game, starting with its current state. The stream finishes after the game ends.
+  rpc WatchGame(WatchGameRequest) returns (stream GameView);
+  // Follows every game. The stream does not finish by itself.
+  rpc WatchAllGames(WatchAllGamesRequest) returns (stream GamesUpdate);
+}
+
+message SubmitPressRequest {
+  string buzzer_id = 1;
+  // The round the buzzer was told is open.
+  string round_id = 2;
+  // Measured by the buzzer from when it learned that the round was open. Recorded, but not used to pick a winner.
+  uint32 reaction_ms = 3;
+}
+
+message SubmitPressResponse {
+  PressOutcome outcome = 1;
+}
+
+enum PressOutcome {
+  PRESS_OUTCOME_UNSPECIFIED = 0;
+  // Also returned if the winning press is sent again.
+  PRESS_OUTCOME_WON = 1;
+  // Another buzzer claimed the round first.
+  PRESS_OUTCOME_ALREADY_CLAIMED = 2;
+  // The round has closed.
+  PRESS_OUTCOME_ROUND_NOT_CURRENT = 3;
+  // The player has already answered this question wrongly.
+  PRESS_OUTCOME_LOCKED_OUT = 4;
+  // The buzzer is not in a game.
+  PRESS_OUTCOME_NOT_ASSIGNED = 5;
+}
+
+message CreateGameRequest {}
+
+message AssignBuzzerRequest {
+  string game_id = 1;
+  string buzzer_id = 2;
+  string player_name = 3;
+}
+
+message RemoveBuzzerRequest {
+  string game_id = 1;
+  string buzzer_id = 2;
+}
+
+message OpenRoundRequest {
+  string game_id = 1;
+}
+
+message MarkAnswerRequest {
+  string game_id = 1;
+  // The round being marked. If it is no longer current, for example after a double click, the request is refused.
+  string round_id = 2;
+  Verdict verdict = 3;
+}
+
+// The zero value is not a verdict, so forgetting to set it is an error instead of a wrong answer.
+enum Verdict {
+  VERDICT_UNSPECIFIED = 0;
+  VERDICT_RIGHT = 1;
+  VERDICT_WRONG = 2;
+}
+
+message SkipQuestionRequest {
+  string game_id = 1;
+  // The round being skipped, as in MarkAnswerRequest.
+  string round_id = 2;
+}
+
+message EndGameRequest {
+  string game_id = 1;
+}
+
+message WatchGameRequest {
+  string game_id = 1;
+}
+
+message WatchAllGamesRequest {}
+
+message GamesUpdate {
+  // True for the first message of a stream, which holds every game that has not ended. A buzzer that is in none
+  // of them is not assigned. Later messages hold only the games that have changed.
+  bool snapshot = 1;
+  // Includes a game once more when it ends, to show that its buzzers are free.
+  repeated GameView games = 2;
+}
+
+message GameView {
+  string game_id = 1;
+  // Increases with every change, so the higher of two versions is the newer.
+  int64 version = 2;
+  // Counts from 1. It is 0 before the first question.
+  int32 question_number = 3;
+  // Missing between questions.
+  RoundView round = 4;
+  bool ended = 5;
+  // Sorted by buzzer ID.
+  repeated PlayerView players = 6;
+}
+
+message RoundView {
+  string round_id = 1;
+  // Missing while buzzers are open.
+  WinnerView winner = 2;
+}
+
+message WinnerView {
+  string buzzer_id = 1;
+  uint32 reaction_ms = 2;
+}
+
+message PlayerView {
+  string buzzer_id = 1;
+  string name = 2;
+  int32 score = 3;
+  // Whether the player has answered the current question wrongly.
+  bool locked_out = 4;
+}

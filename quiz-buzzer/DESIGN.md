@@ -4,7 +4,7 @@ A live quiz game with physical and emulated buzzers. Each player has either a Ra
 
 The game is deliberately simple. The interesting part is what sits behind it: **a service can be stopped in the middle of a game without losing a score.**
 
-> **Status:** design complete, game rules and Redis storage in place. Next: [phase 3](#11-development-phases), the game service API.
+> **Status:** design complete, game service complete with its rules, storage and gRPC API. Next: [phase 4](#11-development-phases), certificates and the broker.
 
 ## Contents
 
@@ -116,15 +116,17 @@ The emulator stands in for hardware. Each emulated buzzer has its own MQTT conne
 
 ### gRPC
 
-The game service offers three groups of operations:
+The game service offers three groups of operations, defined in [game.proto](src/QuizBuzzer.Contracts/game.proto):
 
 - **Presses:** submitted by the device gateway.
 - **Host actions:** create a game, assign buzzers, remove buzzers, open a round, mark an answer, skip a question and end the game.
-- **Live updates:** a stream for the gateway and web app. Each new connection starts with a full snapshot, so a client that reconnects is immediately up to date.
+- **Live updates:** a stream for the gateway and web app. Each new connection starts with a full snapshot, so a client that reconnects is immediately up to date. The web app follows one game, and the gateway follows all of them.
+
+Updates hold whole games, not differences, so a client only has to keep the latest. A refused host action returns an error that names the rule it broke.
 
 ### Redis
 
-Only the game service connects to Redis. It stores games, the current question and round, lockouts, scores and buzzer assignments. Redis publish/subscribe tells every running copy of the game service when something changes.
+Only the game service connects to Redis. It stores games, the current question and round, lockouts, scores and buzzer assignments. Redis publish/subscribe tells every running copy of the game service when something changes. These announcements are not stored, so one can be lost while a connection is down. Each live stream therefore also checks for changes every 5 seconds.
 
 | Key | Holds |
 |---|---|
@@ -286,8 +288,8 @@ The build plan lists what can be demonstrated. Phases are the smaller pieces of 
 |---|---|---|---|---|
 | **1. Establish foundation** | 1 | .NET solution, game service skeleton with a health check, devcontainer, and pull request checks for the build, tests and secrets | The skeleton builds and its test passes on a pull request | ✅ |
 | **2. Game rules and Redis** | 1 | Games, rounds, lockouts, scores and buzzer assignments stored in Redis, with the atomic claim script | Tests against a real Redis play a full game, and simultaneous presses always give exactly one winner | ✅ |
-| **3. Game service API** | 1 | gRPC operations for presses and host actions, and the live update stream | A test client plays a full game over gRPC, and a client that reconnects gets a full snapshot | Next |
-| **4. Certificates and broker** | 1 | Certificate setup container, Mosquitto with per-buzzer topic permissions, encrypted Redis and gRPC connections, Docker Compose, and the early Pico 2 W check | Compose starts with every connection encrypted, the broker refuses a buzzer that uses another's topics, and a Pico connects with its certificate | Planned |
+| **3. Game service API** | 1 | gRPC operations for presses and host actions, and the live update stream | A test client plays a full game over gRPC, and a client that reconnects gets a full snapshot | ✅ |
+| **4. Certificates and broker** | 1 | Certificate setup container, Mosquitto with per-buzzer topic permissions, encrypted Redis and gRPC connections, Docker Compose, and the early Pico 2 W check | Compose starts with every connection encrypted, the broker refuses a buzzer that uses another's topics, and a Pico connects with its certificate | Next |
 | **5. Gateway and scripted buzzers** | 1 | Device gateway, the emulator's scripted mode, and a Compose run on every pull request | Emulated buzzers play a full game from press to LED | Planned |
 | **6. Host and scoreboard** | 2 | Auth service, host login, host controls and public scoreboard | A signed-in host runs a game with scripted buzzers from a browser, and anyone can watch the scores | Planned |
 | **7. Browser buzzers** | 2 | The emulator's web page, buzzer pool, player cookies and rate limits | A host and several players complete a game using only browsers | Planned |

@@ -1,11 +1,14 @@
+using System.Net;
+using QuizBuzzer.Game.Api;
 using QuizBuzzer.Game.Presses;
 using QuizBuzzer.Game.Storage;
+using QuizBuzzer.Game.Updates;
 using StackExchange.Redis;
 
 namespace QuizBuzzer.Game;
 
-/// <summary>Registers the services that Program.cs needs.</summary>
-public static class ServiceCollectionExtensions
+/// <summary>Registers and maps the services that Program.cs needs.</summary>
+public static partial class ServiceCollectionExtensions
 {
     /// <summary>Adds the Redis connection, using the connection string named "Redis".</summary>
     /// <remarks>
@@ -22,7 +25,19 @@ public static class ServiceCollectionExtensions
             // Start even if Redis is down, and keep trying to connect in the background.
             options.AbortOnConnectFail = false;
 
-            return ConnectionMultiplexer.Connect(options);
+            var logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger("QuizBuzzer.Game.Redis");
+            var redis = ConnectionMultiplexer.Connect(options);
+            redis.ConnectionFailed += (_, e) =>
+                LogConnectionFailed(logger, e.Exception, e.ConnectionType, e.EndPoint, e.FailureType);
+            redis.ConnectionRestored += (_, e) => LogConnectionRestored(logger, e.ConnectionType, e.EndPoint);
+
+            // The events above are not raised for a connection that failed before they were attached.
+            if (!redis.IsConnected)
+            {
+                LogNotConnected(logger);
+            }
+
+            return redis;
         });
 
     /// <summary>Adds the game actions and what they depend on. Needs <see cref="AddRedis"/>.</summary>
@@ -31,5 +46,34 @@ public static class ServiceCollectionExtensions
         services
             .AddSingleton<IGameStore, GameStore>()
             .AddSingleton<IWinnerSelector, FirstPressWinnerSelector>()
-            .AddSingleton<IGameActions, GameActions>();
+            .AddSingleton<IGameActions, GameActions>()
+            .AddSingleton<IGameChangeFeed, GameChangeFeed>()
+            .AddSingleton<IGameWatcher, GameWatcher>();
+
+    /// <summary>Adds gRPC, with errors translated for clients. Needs <see cref="AddGame"/>.</summary>
+    public static IServiceCollection AddGameApi(this IServiceCollection services)
+    {
+        services.AddGrpc(options => options.Interceptors.Add<ErrorInterceptor>());
+
+        return services;
+    }
+
+    /// <summary>Makes the gRPC operations in game.proto available.</summary>
+    public static void MapGameApi(this IEndpointRouteBuilder endpoints)
+    {
+        endpoints.MapGrpcService<PressApi>();
+        endpoints.MapGrpcService<HostApi>();
+        endpoints.MapGrpcService<UpdateApi>();
+    }
+
+    // Redis uses one connection for commands (Interactive) and another for announcements (Subscription).
+    [LoggerMessage(LogLevel.Error, "Redis {ConnectionType} connection to {EndPoint} failed: {FailureType}")]
+    private static partial void LogConnectionFailed(
+        ILogger logger, Exception? cause, ConnectionType connectionType, EndPoint? endPoint, ConnectionFailureType failureType);
+
+    [LoggerMessage(LogLevel.Information, "Redis {ConnectionType} connection to {EndPoint} restored")]
+    private static partial void LogConnectionRestored(ILogger logger, ConnectionType connectionType, EndPoint? endPoint);
+
+    [LoggerMessage(LogLevel.Error, "Redis could not be reached at startup. Still trying to connect")]
+    private static partial void LogNotConnected(ILogger logger);
 }

@@ -6,8 +6,10 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddHealthChecks();
 builder.Services.AddRedis();
 builder.Services.AddGame();
+builder.Services.AddGameApi();
 
 var app = builder.Build();
 app.MapHealthChecks("/health");
+app.MapGameApi();
 
 app.Run();

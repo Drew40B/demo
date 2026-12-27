@@ -26,6 +26,9 @@ public sealed class RedisFixture : IAsyncLifetime
 
     public ServiceCopy Second { get; private set; } = null!;
 
+    /// <summary>For tests that start the whole service.</summary>
+    public string ConnectionString => _container.GetConnectionString();
+
     public async ValueTask InitializeAsync()
     {
         await _container.StartAsync();
@@ -46,9 +49,9 @@ public sealed class RedisFixture : IAsyncLifetime
     // Builds the same objects as AddGame, but with a separate connection for each copy.
     private async Task<ServiceCopy> StartCopyAsync()
     {
-        var redis = await ConnectionMultiplexer.ConnectAsync(_container.GetConnectionString());
+        var redis = await ConnectionMultiplexer.ConnectAsync(ConnectionString);
         _connections.Add(redis);
-        var store = new GameStore(redis);
+        var store = new GameStore(redis, NullLogger<GameStore>.Instance);
         var selector = new FirstPressWinnerSelector(redis);
 
         return new(redis, store, selector, new GameActions(store, selector, NullLogger<GameActions>.Instance));

@@ -23,7 +23,13 @@ public sealed class FirstPressWinnerSelector(IConnectionMultiplexer redis) : IWi
             ClaimScript,
             // The script finds these by position, so their order must match its KEYS and ARGV.
             [keys.Game, keys.Players, keys.Lockouts],
-            [press.RoundId, press.BuzzerId, (long)press.ReactionTime.TotalMilliseconds]);
+            [
+                press.RoundId,
+                press.BuzzerId,
+                (long)press.ReactionTime.TotalMilliseconds,
+                GameKeys.Changes.ToString(),
+                gameId,
+            ]);
 
         return Enum.Parse<PressResult>(result.ToString());
     }
