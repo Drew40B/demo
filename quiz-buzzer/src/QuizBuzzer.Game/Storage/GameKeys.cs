@@ -8,6 +8,11 @@ public sealed record GameKeys(string GameId)
     /// <summary>Set of the IDs of games that have not ended.</summary>
     public static readonly RedisKey ActiveGames = "games";
 
+    /// <summary>
+    /// Publish/subscribe channel that announces every stored change. Each message is the ID of the game that changed.
+    /// </summary>
+    public static readonly RedisChannel Changes = RedisChannel.Literal("game-changes");
+
     /// <summary>Hash of the version, question and round. Its fields are in <see cref="GameFields"/>.</summary>
     public RedisKey Game => $"game:{GameId}";
 

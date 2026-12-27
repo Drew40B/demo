@@ -53,53 +53,92 @@ public interface IGameActions
 /// <item>A press is decided by a script inside Redis, because many can arrive at the same moment
 /// and only one may win. See <see cref="IWinnerSelector"/>.</item>
 /// </list>
-/// The class is partial because the body of <see cref="LogPress"/> is generated during the build,
-/// from its <see cref="LoggerMessageAttribute"/>.
+/// The class is partial because the bodies of the Log methods are generated during the build,
+/// from their <see cref="LoggerMessageAttribute"/>.
 /// </remarks>
 public sealed partial class GameActions(IGameStore store, IWinnerSelector winnerSelector, ILogger<GameActions> logger)
     : IGameActions
 {
-    public Task<GameState> CreateGameAsync() => store.CreateAsync(NewId());
+    public async Task<GameState> CreateGameAsync()
+    {
+        var game = await store.CreateAsync(NewId());
+        LogGameCreated(game.Id);
+
+        return game;
+    }
 
     public Task<IReadOnlyList<string>> ListActiveGamesAsync() => store.ListActiveAsync();
 
     public Task<GameState?> FindGameAsync(string gameId) => store.FindAsync(gameId);
 
     public Task<GameState> AssignBuzzerAsync(string gameId, string buzzerId, string playerName) =>
-        store.UpdateAsync(gameId, game => game.AssignBuzzer(buzzerId, playerName));
+        UpdateAsync("AssignBuzzer", gameId, buzzerId, game => game.AssignBuzzer(buzzerId, playerName));
 
     public Task<GameState> RemoveBuzzerAsync(string gameId, string buzzerId) =>
-        store.UpdateAsync(gameId, game => game.RemoveBuzzer(buzzerId));
+        UpdateAsync("RemoveBuzzer", gameId, buzzerId, game => game.RemoveBuzzer(buzzerId));
 
     public Task<GameState> OpenRoundAsync(string gameId) =>
-        store.UpdateAsync(gameId, game => game.OpenRound(NewId()));
+        UpdateAsync("OpenRound", gameId, null, game => game.OpenRound(NewId()));
 
     public Task<GameState> MarkRightAsync(string gameId, string roundId) =>
-        store.UpdateAsync(gameId, game => game.MarkRight(roundId));
+        UpdateAsync("MarkRight", gameId, roundId, game => game.MarkRight(roundId));
 
     // The new ID is for the round that opens for the remaining players.
     public Task<GameState> MarkWrongAsync(string gameId, string roundId) =>
-        store.UpdateAsync(gameId, game => game.MarkWrong(roundId, NewId()));
+        UpdateAsync("MarkWrong", gameId, roundId, game => game.MarkWrong(roundId, NewId()));
 
     public Task<GameState> SkipQuestionAsync(string gameId, string roundId) =>
-        store.UpdateAsync(gameId, game => game.SkipQuestion(roundId));
+        UpdateAsync("SkipQuestion", gameId, roundId, game => game.SkipQuestion(roundId));
 
     public Task<GameState> EndGameAsync(string gameId) =>
-        store.UpdateAsync(gameId, game => game.End());
+        UpdateAsync("EndGame", gameId, null, game => game.End());
 
     public async Task<PressResult> SubmitPressAsync(Press press)
     {
         // The claim checks the assignment again, in case the buzzer is moved after this lookup.
         var gameId = await store.FindGameOfBuzzerAsync(press.BuzzerId);
         var result = gameId is null ? PressResult.NotAssigned : await winnerSelector.SubmitAsync(gameId, press);
-        LogPress(press.BuzzerId, press.RoundId, press.ReactionTime.TotalMilliseconds, result);
+        LogPress(press.BuzzerId, gameId, press.RoundId, press.ReactionTime.TotalMilliseconds, result);
 
         return result;
+    }
+
+    // Saves a host action and logs what came of it. The target is the buzzer or round that the host named, if any.
+    private async Task<GameState> UpdateAsync(
+        string action, string gameId, string? target, Func<GameState, GameState> change)
+    {
+        try
+        {
+            var game = await store.UpdateAsync(gameId, change);
+            LogHostAction(action, target, gameId, game.Version, game.QuestionNumber, game.Round?.Id);
+
+            return game;
+        }
+        catch (GameRuleException e)
+        {
+            LogHostActionRefused(action, target, gameId, e.Violation);
+            throw;
+        }
     }
 
     // Unique without coordination, so any copy of the service can create games and rounds.
     private static string NewId() => Guid.NewGuid().ToString();
 
-    [LoggerMessage(LogLevel.Information, "Press from {BuzzerId} in round {RoundId} after {ReactionMs} ms: {Result}")]
-    private partial void LogPress(string buzzerId, string roundId, double reactionMs, PressResult result);
+    // Player names are personal, so they are never logged.
+    [LoggerMessage(LogLevel.Information, "Game {GameId} created")]
+    private partial void LogGameCreated(string gameId);
+
+    [LoggerMessage(LogLevel.Information,
+        "{Action} (target: {Target}) saved in game {GameId}: version {Version}, question {Question}, round {RoundId}")]
+    private partial void LogHostAction(
+        string action, string? target, string gameId, long version, int question, string? roundId);
+
+    [LoggerMessage(LogLevel.Warning, "{Action} (target: {Target}) refused in game {GameId}: {Violation}")]
+    private partial void LogHostActionRefused(
+        string action, string? target, string gameId, GameRuleViolation violation);
+
+    [LoggerMessage(LogLevel.Information,
+        "Press from {BuzzerId} in game {GameId}, round {RoundId} after {ReactionMs} ms: {Result}")]
+    private partial void LogPress(
+        string buzzerId, string? gameId, string roundId, double reactionMs, PressResult result);
 }

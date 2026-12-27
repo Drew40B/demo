@@ -32,9 +32,10 @@ public interface IGameStore
 /// <remarks>
 /// Several copies of the service can change the same game, so saves use optimistic concurrency: instead
 /// of locking the game, each save checks that its version is still the one that was loaded. Every
-/// change increases the version, including a claim made by ClaimRound.lua.
+/// change increases the version, including a claim made by ClaimRound.lua. Every change is also announced
+/// on <see cref="GameKeys.Changes"/>, so that all copies can send live updates.
 /// </remarks>
-public sealed class GameStore(IConnectionMultiplexer redis) : IGameStore
+public sealed partial class GameStore(IConnectionMultiplexer redis, ILogger<GameStore> logger) : IGameStore
 {
     /// <summary>How long the final scores of an ended game are kept.</summary>
     public static readonly TimeSpan EndedGameLifetime = TimeSpan.FromHours(24);
@@ -128,6 +129,8 @@ public sealed class GameStore(IConnectionMultiplexer redis) : IGameStore
             {
                 throw new GameRuleException(GameRuleViolation.BuzzerAlreadyAssigned);
             }
+
+            LogConflict(gameId, before.Version, attempt + 1, MaxAttempts);
         }
 
         throw new InvalidOperationException($"Game {gameId} kept changing; gave up after {MaxAttempts} attempts.");
@@ -179,6 +182,9 @@ public sealed class GameStore(IConnectionMultiplexer redis) : IGameStore
         {
             _ = transaction.SetAddAsync(GameKeys.ActiveGames, after.Id);
         }
+
+        // Part of the transaction, so a change is announced only if it is saved.
+        _ = transaction.PublishAsync(GameKeys.Changes, after.Id);
     }
 
     // WriteFields and ReadRound are opposites: a missing field means there is no round, or no claim.
@@ -213,4 +219,8 @@ public sealed class GameStore(IConnectionMultiplexer redis) : IGameStore
 
         return new Round(roundId.ToString(), claim);
     }
+
+    [LoggerMessage(LogLevel.Information,
+        "Game {GameId} changed after version {Version} was loaded, so it was not saved (attempt {Attempt} of {MaxAttempts})")]
+    private partial void LogConflict(string gameId, long version, int attempt, int maxAttempts);
 }

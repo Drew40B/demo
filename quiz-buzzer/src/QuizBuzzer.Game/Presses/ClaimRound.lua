@@ -2,7 +2,7 @@
 -- so two presses can never both win.
 --
 -- KEYS: game hash, players hash, lockouts set
--- ARGV: round ID, buzzer ID, reaction time in milliseconds
+-- ARGV: round ID, buzzer ID, reaction time in milliseconds, channel for announcing changes, game ID
 -- Returns the name of a PressResult.
 
 -- A missing field is returned as false, so winner is false until the round is claimed.
@@ -35,4 +35,5 @@ end
 redis.call('HSET', KEYS[1], 'winner', ARGV[2], 'reaction_ms', ARGV[3])
 -- A host action that loaded the game before this claim must not overwrite it.
 redis.call('HINCRBY', KEYS[1], 'version', 1)
+redis.call('PUBLISH', ARGV[4], ARGV[5])
 return 'Won'
