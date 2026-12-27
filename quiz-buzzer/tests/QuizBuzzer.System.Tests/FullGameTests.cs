@@ -180,16 +180,17 @@ public sealed class FullGameTests : IAsyncLifetime
 
     private async Task<string> WaitForWinnerAsync(string gameId, string roundId)
     {
-        using var watch = _updates.WatchGame(new() { GameId = gameId }, cancellationToken: _timeout.Token);
-        await foreach (var game in watch.ResponseStream.ReadAllAsync(_timeout.Token))
+        using var watch = _updates.WatchAllGames(new(), cancellationToken: _timeout.Token);
+        await foreach (var update in watch.ResponseStream.ReadAllAsync(_timeout.Token))
         {
-            if (game.Round?.RoundId == roundId && game.Round.Winner is { } winner)
+            var round = update.Games.FirstOrDefault(game => game.GameId == gameId)?.Round;
+            if (round?.RoundId == roundId && round.Winner is { } winner)
             {
                 return winner.BuzzerId;
             }
         }
 
-        throw new InvalidOperationException("The game ended without a winner.");
+        throw new InvalidOperationException("The stream finished without a winner.");
     }
 
     private async Task AssignAsync(string gameId, string buzzerId, string name) => await _host.AssignBuzzerAsync(

@@ -47,13 +47,11 @@ public sealed partial class GameFeed(UpdateService.UpdateServiceClient client, I
             return known;
         }
 
-        // Not in progress, but its final scores may still be stored. The first message of a stream is the whole game.
+        // Not in progress, but its final scores may still be stored.
         try
         {
-            using var stream = client.WatchGame(
+            return await client.GetGameAsync(
                 new() { GameId = gameId }, deadline: DateTime.UtcNow.AddSeconds(5), cancellationToken: cancellationToken);
-
-            return await stream.ResponseStream.MoveNext(cancellationToken) ? stream.ResponseStream.Current : null;
         }
         catch (RpcException e) when (e.StatusCode is StatusCode.NotFound or StatusCode.InvalidArgument)
         {

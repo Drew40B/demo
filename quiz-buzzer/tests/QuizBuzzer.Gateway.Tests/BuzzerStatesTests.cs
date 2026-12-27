@@ -11,15 +11,16 @@ public class BuzzerStatesTests
     [Fact]
     public void Each_player_is_told_what_a_round_means_for_them()
     {
-        var game = Game("g", Player("a"), Player("b", lockedOut: true));
+        var game = Game("g", Player("a", open: true), Player("b"));
         game.Round = new() { RoundId = "r1" };
 
         var open = _states.Update(Snapshot(game));
         Assert.Equal(new BuzzerState(true, "r1", Open: true), open["a"]);
         Assert.Equal(new BuzzerState(true, "r1", Open: false), open["b"]);
 
-        // Only the winner's light goes on. Nothing changes for the player who was already locked out.
+        // Only the winner's light goes on. Nothing changes for the player whose buzzer was already closed.
         game.Round.Winner = new() { BuzzerId = "a" };
+        game.Players[0].Open = false;
         var won = Assert.Single(_states.Update(Change(game)));
         Assert.Equal("a", won.Key);
         Assert.Equal(new BuzzerState(true, "r1", Open: false, Led: true), won.Value);
@@ -79,5 +80,5 @@ public class BuzzerStatesTests
 
     private static GameView Game(string id, params PlayerView[] players) => new() { GameId = id, Players = { players } };
 
-    private static PlayerView Player(string id, bool lockedOut = false) => new() { BuzzerId = id, LockedOut = lockedOut };
+    private static PlayerView Player(string id, bool open = false) => new() { BuzzerId = id, Open = open };
 }

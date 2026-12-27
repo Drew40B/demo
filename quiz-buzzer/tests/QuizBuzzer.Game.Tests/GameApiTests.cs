@@ -49,46 +49,48 @@ public sealed class GameApiTests : IAsyncLifetime
     {
         var id = await NewGameAsync("a", "b");
         var elapsed = Stopwatch.StartNew();
-        using var watch = WatchGame(_second, id);
-        Assert.Equal(["a", "b"], (await NextAsync(watch)).Players.Select(p => p.Name));
+        using var watch = WatchAllGames(_second);
+        var before = Assert.Single((await NextAsync(watch)).Games, g => g.GameId == id);
+        Assert.Equal(["a", "b"], before.Players.Select(p => p.Name));
 
         // Question 1: Ann is wrong, then Bob is right.
         var r1 = (await OpenRoundAsync(id)).Round.RoundId;
-        Assert.Equal(new RoundView { RoundId = r1 }, (await NextAsync(watch)).Round);
+        Assert.Equal(new RoundView { RoundId = r1 }, (await NextOfAsync(watch, id)).Round);
 
         Assert.Equal(PressOutcome.Won, await PressAsync("a", r1));
         Assert.Equal(PressOutcome.AlreadyClaimed, await PressAsync("b", r1));
-        Assert.Equal(new WinnerView { BuzzerId = Buzzer("a"), ReactionMs = 200 }, (await NextAsync(watch)).Round.Winner);
+        Assert.Equal(new WinnerView { BuzzerId = Buzzer("a"), ReactionMs = 200 }, (await NextOfAsync(watch, id)).Round.Winner);
 
         var r2 = (await MarkAsync(id, r1, Verdict.Wrong)).Round.RoundId;
-        var afterWrong = await NextAsync(watch);
+        var afterWrong = await NextOfAsync(watch, id);
         Assert.Equal(r2, afterWrong.Round.RoundId);
         Assert.Equal([true, false], afterWrong.Players.Select(p => p.LockedOut));
+        Assert.Equal([false, true], afterWrong.Players.Select(p => p.Open));
 
         Assert.Equal(PressOutcome.RoundNotCurrent, await PressAsync("b", r1));
         Assert.Equal(PressOutcome.LockedOut, await PressAsync("a", r2));
         Assert.Equal(PressOutcome.Won, await PressAsync("b", r2));
-        Assert.Equal(Buzzer("b"), (await NextAsync(watch)).Round.Winner.BuzzerId);
+        Assert.Equal(Buzzer("b"), (await NextOfAsync(watch, id)).Round.Winner.BuzzerId);
 
         await MarkAsync(id, r2, Verdict.Right);
-        var afterRight = await NextAsync(watch);
+        var afterRight = await NextOfAsync(watch, id);
         Assert.Null(afterRight.Round);
         Assert.Equal([0, 1], afterRight.Players.Select(p => p.Score));
 
         // Question 2: skipped. Then Ann leaves.
         var r3 = (await OpenRoundAsync(id)).Round.RoundId;
-        Assert.Equal(2, (await NextAsync(watch)).QuestionNumber);
+        Assert.Equal(2, (await NextOfAsync(watch, id)).QuestionNumber);
         await _first.Host.SkipQuestionAsync(new() { GameId = id, RoundId = r3 }, cancellationToken: _timeout.Token);
-        Assert.Null((await NextAsync(watch)).Round);
+        Assert.Null((await NextOfAsync(watch, id)).Round);
         await _first.Host.RemoveBuzzerAsync(new() { GameId = id, BuzzerId = Buzzer("a") }, cancellationToken: _timeout.Token);
-        Assert.Equal(["b"], (await NextAsync(watch)).Players.Select(p => p.Name));
+        Assert.Equal(["b"], (await NextOfAsync(watch, id)).Players.Select(p => p.Name));
 
         var final = await EndGameAsync(id);
         Assert.True(final.Ended);
-        Assert.Equal(final, await NextAsync(watch));
+        Assert.Equal(final, await NextOfAsync(watch, id));
 
-        // The stream finishes with the game.
-        Assert.False(await watch.ResponseStream.MoveNext(_timeout.Token));
+        // The final scores can still be fetched.
+        Assert.Equal(final, await GetGameAsync(id));
         Assert.Equal(PressOutcome.NotAssigned, await PressAsync("b", r3));
 
         // Every change was announced. Otherwise, at least one update would have had to wait for the recheck.
@@ -111,14 +113,13 @@ public sealed class GameApiTests : IAsyncLifetime
         var latest = await MarkAsync(id, r1, Verdict.Wrong);
 
         using var allGames = WatchAllGames(_second);
-        using var oneGame = WatchGame(_second, id);
         var snapshot = await NextAsync(allGames);
 
         Assert.True(before.Snapshot);
         Assert.Null(Assert.Single(before.Games, g => g.GameId == id).Round);
         Assert.True(snapshot.Snapshot);
         Assert.Equal(latest, Assert.Single(snapshot.Games, g => g.GameId == id));
-        Assert.Equal(latest, await NextAsync(oneGame));
+        Assert.Equal(latest, await GetGameAsync(id));
     }
 
     [Fact]
@@ -147,31 +148,33 @@ public sealed class GameApiTests : IAsyncLifetime
     public async Task A_change_whose_announcement_was_lost_is_still_sent()
     {
         var id = await NewGameAsync("a");
-        using var oneGame = WatchGame(_first, id);
-        using var allGames = WatchAllGames(_first);
-        var before = await NextAsync(oneGame);
-        await NextAsync(allGames);
+        using var watch = WatchAllGames(_first);
+        var before = Assert.Single((await NextAsync(watch)).Games, g => g.GameId == id);
 
         // Changes the game without announcing it, as if the announcement was lost.
         await _redis.First.Redis.GetDatabase().HashIncrementAsync(new GameKeys(id).Game, GameFields.Version);
 
-        Assert.Equal(before.Version + 1, (await NextAsync(oneGame)).Version);
-        await NextWhereAsync(allGames, id, g => g.Version == before.Version + 1);
+        Assert.Equal(before.Version + 1, (await NextOfAsync(watch, id)).Version);
     }
 
     [Fact]
     public async Task Stopping_the_service_ends_streams_promptly_and_asks_clients_to_reconnect()
     {
-        var id = await NewGameAsync("a");
         await using var stopped = new GameServer(_redis.ConnectionString);
-        using var watch = WatchGame(stopped, id);
+        using var watch = WatchAllGames(stopped);
         await NextAsync(watch);
 
-        var next = NextAsync(watch);
+        // Other tests' games may still change meanwhile, so read until the stream breaks.
+        var broken = Assert.ThrowsAsync<RpcException>(async () =>
+        {
+            while (await watch.ResponseStream.MoveNext(_timeout.Token))
+            {
+            }
+        });
         var elapsed = Stopwatch.StartNew();
         await stopped.StopAsync();
 
-        Assert.Equal(StatusCode.Unavailable, (await Assert.ThrowsAsync<RpcException>(() => next)).StatusCode);
+        Assert.Equal(StatusCode.Unavailable, (await broken).StatusCode);
         Assert.InRange(elapsed.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(10));
     }
 
@@ -189,11 +192,7 @@ public sealed class GameApiTests : IAsyncLifetime
         await AssertRefusedAsync(
             StatusCode.NotFound, Refusal.GameNotFound, () => OpenRoundAsync("missing"));
         await AssertRefusedAsync(
-            StatusCode.NotFound, Refusal.GameNotFound, async () =>
-            {
-                using var watch = WatchGame(_first, "missing");
-                await NextAsync(watch);
-            });
+            StatusCode.NotFound, Refusal.GameNotFound, () => GetGameAsync("missing"));
     }
 
     [Fact]
@@ -211,6 +210,7 @@ public sealed class GameApiTests : IAsyncLifetime
         var id = await NewGameAsync("a");
         var round = (await OpenRoundAsync(id)).Round.RoundId;
 
+        await AssertRefusedAsync(StatusCode.InvalidArgument, null, () => GetGameAsync(""));
         await AssertRefusedAsync(StatusCode.InvalidArgument, null, () => OpenRoundAsync(""));
         await AssertRefusedAsync(StatusCode.InvalidArgument, null, () => PressAsync("a", ""));
         await AssertRefusedAsync(StatusCode.InvalidArgument, null, () => MarkAsync(id, round, Verdict.Unspecified));
@@ -249,18 +249,23 @@ public sealed class GameApiTests : IAsyncLifetime
         (await _first.Presses.SubmitPressAsync(
             new() { BuzzerId = Buzzer(name), RoundId = roundId, ReactionMs = 200 }, cancellationToken: _timeout.Token)).Outcome;
 
-    private AsyncServerStreamingCall<GameView> WatchGame(GameServer server, string gameId) =>
-        server.Updates.WatchGame(new() { GameId = gameId }, cancellationToken: _timeout.Token);
+    // From the copy that did not make the changes.
+    private async Task<GameView> GetGameAsync(string gameId) =>
+        await _second.Updates.GetGameAsync(new() { GameId = gameId }, cancellationToken: _timeout.Token);
 
     private AsyncServerStreamingCall<GamesUpdate> WatchAllGames(GameServer server) =>
         server.Updates.WatchAllGames(new(), cancellationToken: _timeout.Token);
 
-    private async Task<T> NextAsync<T>(AsyncServerStreamingCall<T> watch)
+    private async Task<GamesUpdate> NextAsync(AsyncServerStreamingCall<GamesUpdate> watch)
     {
         Assert.True(await watch.ResponseStream.MoveNext(_timeout.Token), "The stream finished early.");
 
         return watch.ResponseStream.Current;
     }
+
+    // The next state of one game. Skips other tests' games.
+    private Task<GameView> NextOfAsync(AsyncServerStreamingCall<GamesUpdate> watch, string gameId) =>
+        NextWhereAsync(watch, gameId, _ => true);
 
     // Skips other tests' games, and states that this test does not need to see.
     private async Task<GameView> NextWhereAsync(

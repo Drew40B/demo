@@ -123,9 +123,9 @@ The game service offers three groups of operations, defined in [game.proto](src/
 
 - **Presses:** submitted by the device gateway.
 - **Host actions:** create a game, assign buzzers, remove buzzers, open a round, mark an answer, skip a question and end the game.
-- **Live updates:** a stream for the gateway and web app. Each new connection starts with a full snapshot, so a client that reconnects is immediately up to date. The gateway and the web app each follow all games with one stream, however many people are watching.
+- **Live updates:** a stream for the gateway and web app. Each new connection starts with a full snapshot, so a client that reconnects is immediately up to date. The gateway and the web app each follow all games with one stream, however many people are watching. The web app fetches a finished game with a single call.
 
-Updates hold whole games, not differences, so a client only has to keep the latest. A refused host action returns an error that names the rule it broke.
+Updates hold whole games, not differences, so a client only has to keep the latest. They also say whether each buzzer is open, so the gateway does not need to know the rules. A refused host action returns an error that names the rule it broke.
 
 ### Redis
 
