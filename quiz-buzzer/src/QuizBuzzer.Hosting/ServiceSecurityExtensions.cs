@@ -10,7 +10,7 @@ using QuizBuzzer.Certificates;
 
 namespace QuizBuzzer.Hosting;
 
-/// <summary>Encryption and caller checks, which are the same in every service.</summary>
+/// <summary>Encryption and caller checks, shared by the services that need them.</summary>
 public static class ServiceSecurityExtensions
 {
     /// <summary>Adds this service's certificates, from the folder in the setting "Certificates:Path".</summary>

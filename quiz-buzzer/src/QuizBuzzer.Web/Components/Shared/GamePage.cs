@@ -15,7 +15,7 @@ public abstract class GamePage : ComponentBase, IDisposable
     [Inject]
     protected IGameFeed Feed { get; set; } = null!;
 
-    /// <summary>The latest state, or null if the game does not exist.</summary>
+    /// <summary>The latest state, or null if the game does not exist or could not be loaded.</summary>
     protected GameView? Game { get; private set; }
 
     /// <summary>Whether the first state is still being loaded.</summary>

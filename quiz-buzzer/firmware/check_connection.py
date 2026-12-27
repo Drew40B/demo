@@ -81,7 +81,8 @@ def main():
     client.connect()
     print("Connected to the broker as", config.BUZZER_ID)
 
-    # Both wait for the broker to confirm, so reaching the end means that it accepted them.
+    # Both wait for a reply, so reaching the end means that the connection works in both directions. It does not mean
+    # that the topics are allowed, because the broker replies even when it refuses a message.
     client.subscribe(topic + "/state", qos=1)
     client.publish(topic + "/status", "online", qos=1)
     client.disconnect()

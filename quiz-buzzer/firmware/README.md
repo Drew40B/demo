@@ -16,4 +16,4 @@ For now, this folder holds only a check that a Pico 2 W can connect to the broke
    mpremote run check_connection.py
    ```
 
-It prints `OK` if the broker accepted the connection. The certificate and the CA must come from the same `docker compose` project: if its volumes are deleted, issue the buzzer's certificate again.
+It prints `OK` if the broker accepted the connection. It does not check which topics the buzzer may use. The certificate and the CA must come from the same `docker compose` project: if its volumes are deleted, issue the buzzer's certificate again.
