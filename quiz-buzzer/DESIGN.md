@@ -214,7 +214,7 @@ Version 1 prepares for this in two ways: every press already includes a reaction
 
 The web app allows each address ten login attempts a minute.
 
-Version 1 has one host account, configured through a secret that holds only a hash of the password.
+Version 1 has one host account. A command sets its password and stores only a hash. Docker Compose also has a public default password, which works until another is set, so that the demo starts in one step. For that reason, its web app can be opened only from the same computer unless configured otherwise. A real deployment must not have a default: without one, nobody can sign in until a password is set.
 
 ### Online players
 
@@ -235,7 +235,7 @@ One CA issues every certificate, so a valid certificate only proves that its own
 - **Redis** gives access only to the name `game-service`, and only to the game's own keys.
 - **The game service** accepts presses only from `device-gateway`, and host actions only from `web-app` with a host's JWT. Both can follow live updates. Only the health check is open to callers without a certificate.
 
-No secrets, private keys or contact details are committed to this repository, and an automated check enforces this.
+Apart from that default password, no secrets, private keys or contact details are committed to this repository, and an automated check enforces this.
 
 **Limit:** a physical buzzer's private key is stored unencrypted on the device. Someone who takes a buzzer could impersonate that buzzer, but no other. The host can remove it from the game.
 

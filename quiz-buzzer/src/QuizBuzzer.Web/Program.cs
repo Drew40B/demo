@@ -20,6 +20,7 @@ app.UseRateLimiter();
 app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapHealthChecks("/health");
+app.MapAuthority();
 app.MapLogout();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 

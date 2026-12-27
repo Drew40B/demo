@@ -48,7 +48,8 @@ def play(browser):
     # Host pages need a login.
     host = open_page(browser, f"{WEB}/host")
     expect(host).to_have_url(re.compile("/login"))
-    sign_in(host, "wrong password")
+    # The default, which check.sh has replaced.
+    sign_in(host, "quiz-buzzer-demo")
     expect(host.get_by_role("alert")).to_have_text("The username or password is wrong.")
     screenshot(host, "login")
     sign_in(host, PASSWORD)

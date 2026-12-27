@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
+using QuizBuzzer.Certificates;
 
 namespace QuizBuzzer.Web;
 
@@ -19,6 +20,14 @@ public static class WebApplicationExtensions
 
         return next(context);
     });
+
+    /// <summary>
+    /// Offers the certificate of the authority that issued this site's own, for scripts/trust-ca.sh. It is public, and
+    /// does not include the private key.
+    /// </summary>
+    public static void MapAuthority(this WebApplication app) =>
+        app.MapGet("/ca.crt", (ServiceCertificates certificates) =>
+            Results.Text(certificates.Authority.ExportCertificatePem(), "application/x-pem-file"));
 
     /// <summary>Signs the host out. A form post with a hidden token, so that another site cannot trigger it.</summary>
     public static void MapLogout(this WebApplication app) =>

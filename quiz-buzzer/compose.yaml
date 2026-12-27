@@ -115,6 +115,9 @@ services:
     restart: unless-stopped
     environment:
       Certificates__Path: /certificates
+      # Public on purpose, to keep the demo simple. It works only until set-host-password sets another. A real
+      # deployment must not have this setting: without it, nobody can log in until a password is set.
+      Host__DefaultPassword: quiz-buzzer-demo
       Host__PasswordFile: /host-account/password-hash
       # How long a host stays signed in, as hours:minutes:seconds.
       Tokens__Lifetime: ${HOST_LOGIN_LIFETIME:-04:00:00}
@@ -129,7 +132,7 @@ services:
       start_period: 20s
       start_interval: 1s
 
-  # Run by hand, before the first login: docker compose run --rm set-host-password
+  # Run by hand, to replace the default password: docker compose run --rm set-host-password
   set-host-password:
     pull_policy: build
     build: *auth-build
@@ -157,8 +160,9 @@ services:
       game-service:
         condition: service_healthy
     restart: unless-stopped
+    # Only from this computer unless WEB_ADDRESS says otherwise, because the default password is public.
     ports:
-      - "${WEB_PORT:-8442}:5001"
+      - "${WEB_ADDRESS:-127.0.0.1}:${WEB_PORT:-8442}:5001"
     environment:
       Auth__Address: https://auth-service:5001
       Certificates__Path: /certificates
@@ -223,7 +227,7 @@ services:
       start_period: 20s
       start_interval: 1s
 
-  # Plays full games as the host and two more buzzers. Run by tests/compose/check.sh.
+  # Plays full games as the host and two more buzzers. Run by scripts/check.sh.
   system-tests:
     pull_policy: build
     build:
@@ -240,7 +244,7 @@ services:
       - web-certificates:/certificates/web-app:ro
       - emulator-certificates:/certificates/emulator:ro
 
-  # Runs a game in a real browser. Also run by tests/compose/check.sh.
+  # Runs a game in a real browser. Also run by scripts/check.sh.
   browser-tests:
     pull_policy: build
     build: tests/compose

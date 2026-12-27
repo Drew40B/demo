@@ -13,7 +13,7 @@ using Xunit;
 namespace QuizBuzzer.System.Tests;
 
 /// <summary>
-/// Plays games through the whole system, from a press to the winner's light. tests/compose/check.sh runs these in a
+/// Plays games through the whole system, from a press to the winner's light. scripts/check.sh runs these in a
 /// container beside the real services. Anywhere else, they are skipped.
 /// </summary>
 /// <remarks>The tests act as the web app, using its certificate. browser_test.py covers the web app itself.</remarks>
@@ -32,7 +32,7 @@ public sealed class FullGameTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        Assert.SkipWhen(GameAddress is null, "Needs the whole system. Run tests/compose/check.sh instead.");
+        Assert.SkipWhen(GameAddress is null, "Needs the whole system. Run scripts/check.sh instead.");
         _timeout.CancelAfter(TimeSpan.FromSeconds(30));
         _channel = Connect(GameAddress!);
         _updates = new(_channel);

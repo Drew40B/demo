@@ -16,10 +16,7 @@ public sealed class HostAccountTests : IDisposable
     public HostAccountTests()
     {
         _file = Path.Combine(_folder, "password-hash");
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["Host:PasswordFile"] = _file })
-            .Build();
-        _account = new HostAccount(configuration, NullLogger<HostAccount>.Instance);
+        _account = Create(defaultPassword: null);
     }
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
@@ -29,6 +26,19 @@ public sealed class HostAccountTests : IDisposable
     {
         Assert.False(_account.Check("host", ""));
         Assert.False(_account.Check("host", Password));
+    }
+
+    [Fact]
+    public void The_default_password_works_only_until_another_is_set()
+    {
+        var account = Create(defaultPassword: "default");
+        Assert.True(account.Check("host", "default"));
+        Assert.False(account.Check("host", Password));
+        Assert.False(account.Check("admin", "default"));
+
+        account.SetPassword(Password);
+        Assert.False(account.Check("host", "default"));
+        Assert.True(account.Check("host", Password));
     }
 
     [Fact]
@@ -51,5 +61,18 @@ public sealed class HostAccountTests : IDisposable
 
         Assert.False(_account.Check("host", Password));
         Assert.True(_account.Check("host", "another long password"));
+    }
+
+    private HostAccount Create(string? defaultPassword)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Host:PasswordFile"] = _file,
+                ["Host:DefaultPassword"] = defaultPassword,
+            })
+            .Build();
+
+        return new HostAccount(configuration, NullLogger<HostAccount>.Instance);
     }
 }

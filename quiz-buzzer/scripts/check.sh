@@ -2,7 +2,7 @@
 # Starts a separate copy of the system in Docker Compose, and checks that every connection is encrypted and that
 # each certificate can do only what it should. Then plays full games with emulated buzzers. Removes that copy afterwards, but not one started by hand.
 set -euo pipefail
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/.."
 
 project=quiz-buzzer-check
 mosquitto=eclipse-mosquitto:2.1.4-alpine
@@ -10,8 +10,8 @@ redis=redis:8.12.2-alpine
 work=$(mktemp -d)
 # Any free port, so that this can run beside a normal copy.
 export MQTT_PORT=0 WEB_PORT=0 EMULATOR_PORT=0
-HOST_PASSWORD=$(openssl rand -hex 16)
-export HOST_PASSWORD
+# The default in compose.yaml, until the check replaces it.
+export HOST_PASSWORD=quiz-buzzer-demo
 
 compose() { docker compose --project-name $project "$@"; }
 
@@ -110,6 +110,14 @@ check_game() {
         with services web-certificates "${curl[@]}"
 }
 
+check_authority() {
+    # Trusts what trust-ca.sh would, and nothing else.
+    docker run --rm --network "${project}_web" --entrypoint sh curlimages/curl:latest -c \
+        'curl -sfk https://web-app:5001/ca.crt -o /tmp/ca.crt && curl -sf --cacert /tmp/ca.crt https://web-app:5001/health' \
+        >/dev/null || fail "the web app's authority"
+    pass "a browser that trusts the CA offered by the web app accepts its certificate"
+}
+
 check_login_limit() {
     # The first ten are refused for having no form token, and the rest by the limit.
     local codes
@@ -147,12 +155,9 @@ compose --profile tools build --quiet
 compose up --detach --wait --quiet-pull mosquitto redis web-app >/dev/null 2>&1 || fail "the system did not start"
 pass "the broker, Redis, and the game, auth and web services start"
 
-compose run --rm -T set-host-password <<<"$HOST_PASSWORD" >/dev/null 2>&1 || fail "the password could not be set"
-pass "the host's password can be set"
-
 # The checks do not affect each other, so run them together.
 jobs=()
-for check in check_topics check_broker check_redis check_game check_firmware; do
+for check in check_topics check_broker check_redis check_game check_authority check_firmware; do
     (trap - EXIT; $check) &
     jobs+=($!)
 done
@@ -161,7 +166,12 @@ for job in "${jobs[@]}"; do wait "$job" || result=1; done
 [ $result -eq 0 ] || exit 1
 
 compose up --detach --wait >/dev/null 2>&1 || fail "the gateway or emulator did not start"
-play "emulated buzzers play full games from press to light"
+play "emulated buzzers play full games from press to light, using the default login"
+
+HOST_PASSWORD=$(openssl rand -hex 16)
+compose run --rm -T set-host-password <<<"$HOST_PASSWORD" >/dev/null 2>&1 || fail "the password could not be set"
+pass "the host's password can be changed"
+
 compose run --rm -T browser-tests >"$work/browser" 2>&1 || fail "browser: $(cat "$work/browser")"
 pass "a host runs a game from a browser, with a buzzer pressed on its page"
 # After the browser, which may get the same network address as this and would then be limited too.
