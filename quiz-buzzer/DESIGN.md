@@ -4,7 +4,7 @@ A live quiz game with physical and emulated buzzers. Each player has either a Ra
 
 The game is deliberately simple. The interesting part is what sits behind it: **a service can be stopped in the middle of a game without losing a score.**
 
-> **Status:** design complete, implementation not started.
+> **Status:** design complete, game rules and Redis storage in place. Next: [phase 3](#11-development-phases), the game service API.
 
 ## Contents
 
@@ -18,7 +18,8 @@ The game is deliberately simple. The interesting part is what sits behind it: **
 8. [Networking](#8-networking)
 9. [Running and deploying](#9-running-and-deploying)
 10. [Build plan](#10-build-plan)
-11. [Decisions and trade-offs](#11-decisions-and-trade-offs)
+11. [Development phases](#11-development-phases)
+12. [Decisions and trade-offs](#12-decisions-and-trade-offs)
 
 ## 1. Goals
 
@@ -50,6 +51,9 @@ The game is deliberately simple. The interesting part is what sits behind it: **
    - **Right:** the player scores 1 point and the question ends.
    - **Wrong:** the player loses no points but is locked out for the rest of the question, and a new round opens for everyone else.
 5. The question also ends if every player is locked out or the host skips it.
+6. The host ends the game, which frees its buzzers. The final scores are kept for 24 hours.
+
+A score belongs to a buzzer. The host can assign or remove buzzers only between questions, so nobody can escape a lockout by leaving and rejoining. Removing a buzzer also removes its score.
 
 ## 3. Architecture
 
@@ -100,10 +104,11 @@ The emulator stands in for hardware. Each emulated buzzer has its own MQTT conne
 
 | Topic | Direction | Contents |
 |---|---|---|
-| `buzzers/{id}/press` | Buzzer to gateway | Round ID, press ID, reaction time |
+| `buzzers/{id}/press` | Buzzer to gateway | Round ID, reaction time |
 | `buzzers/{id}/state` | Gateway to buzzer | Whether the buzzer is assigned to a game, round ID, whether buzzers are open, LED state |
 | `buzzers/{id}/status` | Buzzer to gateway | Online or offline |
 
+- Every ID is issued by the server side. A buzzer gets its ID when it is set up, and only repeats the IDs it was given. A press needs no ID, because a buzzer can win a round only once.
 - A **round ID** identifies one period when buzzers are open. A question can take several rounds: each wrong answer starts a new round with a new ID, so a late press from the previous round cannot count.
 - `state` is a retained message: the broker keeps the latest one and sends it to a buzzer as soon as it reconnects.
 - `status` uses MQTT's "last will" feature, so the broker reports a buzzer that disappears.
@@ -114,12 +119,23 @@ The emulator stands in for hardware. Each emulated buzzer has its own MQTT conne
 The game service offers three groups of operations:
 
 - **Presses:** submitted by the device gateway.
-- **Host actions:** create a game, assign buzzers, open a round, mark an answer and skip a question.
+- **Host actions:** create a game, assign buzzers, remove buzzers, open a round, mark an answer, skip a question and end the game.
 - **Live updates:** a stream for the gateway and web app. Each new connection starts with a full snapshot, so a client that reconnects is immediately up to date.
 
 ### Redis
 
 Only the game service connects to Redis. It stores games, the current question and round, lockouts, scores and buzzer assignments. Redis publish/subscribe tells every running copy of the game service when something changes.
+
+| Key | Holds |
+|---|---|
+| `games` | IDs of games that have not ended |
+| `game:{id}` | Version, question number, round ID, and the winning buzzer and reaction time |
+| `game:{id}:players` | Player name for each buzzer |
+| `game:{id}:scores` | Score for each buzzer |
+| `game:{id}:lockouts` | Buzzers locked out of the current question |
+| `buzzer:{id}` | The game a buzzer is assigned to, so it can only be in one |
+
+The game rules are written in C#. A host action loads the game, applies the rules, and saves only if the game's version has not changed. If it has, the action starts again from the new state. Presses are the exception: they are decided inside Redis, as described next.
 
 ## 5. Choosing a winner
 
@@ -140,7 +156,7 @@ sequenceDiagram
     M->>B: state (LED on)
 ```
 
-The claim is a single Redis script. It checks that the round ID is current, that the round is unclaimed and that the player is not locked out, then records the winner. Redis runs the script as one indivisible step, so two presses can never both win, even with several copies of the services running.
+The claim is a single Redis script. It checks that the round ID is current, that the round is unclaimed and that the player is not locked out, then records the winner. Redis runs the script as one indivisible step, so two presses can never both win, even with several copies of the services running. The script also increases the game's version, so a host action being saved at the same moment cannot overwrite the claim.
 
 ### Known limitation: first to arrive, not first to press
 
@@ -167,7 +183,8 @@ Version 1 prepares for this in two ways: every press already includes a reaction
 | Web app stops | Browsers reconnect or reload when it returns, and the host stays signed in. |
 | Buzzer emulator stops | It reconnects its buzzers and players get the same ones back. Buzzers already assigned to a game are never given to new visitors. |
 | Physical buzzer loses Wi-Fi | It reconnects and receives its current state. Presses made offline are discarded, not sent late. |
-| Press arrives late or twice | The game service ignores it, because its round has closed or been claimed. |
+| Press arrives late or twice | The game service ignores it, because its round has closed or been claimed. If the winner's press is sent again, the answer is still "won", in case the first reply was lost. |
+| Host clicks twice | Marking and skipping name the round they apply to, so the second click is refused and cannot score twice. |
 
 **The proof:** an automated test plays a game with emulated buzzers, kills the game service mid-round, restarts it, and checks that the scores and round are intact. It runs on every pull request.
 
@@ -261,7 +278,25 @@ Each step ends with something that can be demonstrated.
 
 **Early check, during step 1:** connect one Pico 2 W to Mosquitto using a client certificate and the fixed broker name. This is the least certain part of the design, and the MicroPython MQTT library may need a small change to support it.
 
-## 11. Decisions and trade-offs
+## 11. Development phases
+
+The build plan lists what can be demonstrated. Phases are the smaller pieces of work that lead there, in the order they will be built.
+
+| Phase | Build plan step | Work | Done when | Status |
+|---|---|---|---|---|
+| **1. Establish foundation** | 1 | .NET solution, game service skeleton with a health check, devcontainer, and pull request checks for the build, tests and secrets | The skeleton builds and its test passes on a pull request | ✅ |
+| **2. Game rules and Redis** | 1 | Games, rounds, lockouts, scores and buzzer assignments stored in Redis, with the atomic claim script | Tests against a real Redis play a full game, and simultaneous presses always give exactly one winner | ✅ |
+| **3. Game service API** | 1 | gRPC operations for presses and host actions, and the live update stream | A test client plays a full game over gRPC, and a client that reconnects gets a full snapshot | Next |
+| **4. Certificates and broker** | 1 | Certificate setup container, Mosquitto with per-buzzer topic permissions, encrypted Redis and gRPC connections, Docker Compose, and the early Pico 2 W check | Compose starts with every connection encrypted, the broker refuses a buzzer that uses another's topics, and a Pico connects with its certificate | Planned |
+| **5. Gateway and scripted buzzers** | 1 | Device gateway, the emulator's scripted mode, and a Compose run on every pull request | Emulated buzzers play a full game from press to LED | Planned |
+| **6. Host and scoreboard** | 2 | Auth service, host login, host controls and public scoreboard | A signed-in host runs a game with scripted buzzers from a browser, and anyone can watch the scores | Planned |
+| **7. Browser buzzers** | 2 | The emulator's web page, buzzer pool, player cookies and rate limits | A host and several players complete a game using only browsers | Planned |
+| **8. Recovery test** | 3 | Automated test that kills and restarts the game service mid-round | The test passes on every pull request with scores and round intact | Planned |
+| **9. Kubernetes** | 4 | Kubernetes manifests, cert-manager, ingress and the MQTT load balancer, tested on `kind` | A full game runs on a local cluster | Planned |
+| **10. Azure** | 4 | Terraform, sign-in from GitHub with short-lived credentials, and deploy and destroy workflows | One workflow deploys to Azure and another destroys it | Planned |
+| **11. Real buzzer** | 5 | Pico 2 W firmware, button and LED | A physical buzzer plays against emulated ones | Planned |
+
+## 12. Decisions and trade-offs
 
 | Decision | Alternative | Why |
 |---|---|---|
