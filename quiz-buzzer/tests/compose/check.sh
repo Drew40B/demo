@@ -9,13 +9,15 @@ mosquitto=eclipse-mosquitto:2.1.4-alpine
 redis=redis:8.12.2-alpine
 work=$(mktemp -d)
 # Any free port, so that this can run beside a normal copy.
-export MQTT_PORT=0
+export MQTT_PORT=0 WEB_PORT=0 EMULATOR_PORT=0
+HOST_PASSWORD=$(openssl rand -hex 16)
+export HOST_PASSWORD
 
 compose() { docker compose --project-name $project "$@"; }
 
 finish() {
     status=$?
-    [ $status -eq 0 ] || compose logs --tail 40 mosquitto game-service device-gateway emulator || true
+    [ $status -eq 0 ] || compose logs --tail 40 mosquitto game-service auth-service web-app device-gateway emulator || true
     compose down --volumes --timeout 5 >/dev/null 2>&1 || true
     rm -rf "$work"
     exit $status
@@ -49,15 +51,23 @@ refused() {
 }
 
 check_topics() {
-    # Another buzzer's topic first. If the broker let it through, it would arrive first too.
-    with mqtt gateway-certificates $mosquitto \
-        mosquitto_sub "${broker[@]}" "${tls[@]}" -t 'buzzers/+/press' -v -W 6 >"$work/presses" 2>/dev/null &
+    # Stops at the first press. Another buzzer's topic is tried first, so if the broker let it through, it would be
+    # the one received. Waits for each step instead of a fixed time, because containers can be slow to start.
+    # The terminal (-t) makes the client write each line at once.
+    with mqtt gateway-certificates -t $mosquitto \
+        mosquitto_sub "${broker[@]}" "${tls[@]}" -t 'buzzers/+/press' -v -d -C 1 -W 60 >"$work/listener" 2>&1 &
     local listener=$!
-    sleep 2
+    for _ in $(seq 150); do
+        ! grep -q '^Subscribed' "$work/listener" || break
+        sleep 0.2
+    done
+    grep -q '^Subscribed' "$work/listener" || fail "buzzer topics: not listening: $(cat "$work/listener")"
     with mqtt emulator-certificates $mosquitto mosquitto_pub "${broker[@]}" "${web1[@]}" -t buzzers/web-02/press -m forged
     with mqtt emulator-certificates $mosquitto mosquitto_pub "${broker[@]}" "${web1[@]}" -t buzzers/web-01/press -m real
     wait $listener || true
-    [ "$(cat "$work/presses")" = "buzzers/web-01/press real" ] || fail "buzzer topics: received '$(cat "$work/presses")'"
+    # The other lines are the client's own messages.
+    tr -d '\r' <"$work/listener" | grep '^buzzers/' >"$work/presses" || true
+    [ "$(cat "$work/presses")" = "buzzers/web-01/press real" ] || fail "buzzer topics: received '$(cat "$work/listener")'"
     pass "a buzzer can press for itself but not for another buzzer"
 
     # The broker accepts any subscription, but checks each message before delivering it.
@@ -66,7 +76,7 @@ check_topics() {
             mosquitto_pub "${broker[@]}" "${tls[@]}" -t "buzzers/$id/state" -m "for $id" --retain
     done
     with mqtt emulator-certificates $mosquitto \
-        mosquitto_sub "${broker[@]}" "${web1[@]}" -t 'buzzers/+/state' -v -W 3 >"$work/states" 2>/dev/null || true
+        mosquitto_sub "${broker[@]}" "${web1[@]}" -t 'buzzers/+/state' -v -W 8 >"$work/states" 2>/dev/null || true
     [ "$(cat "$work/states")" = "buzzers/web-01/state for web-01" ] || fail "buzzer states: received '$(cat "$work/states")'"
     pass "a buzzer can read its own state but not another buzzer's"
 }
@@ -89,18 +99,24 @@ check_redis() {
 }
 
 check_game() {
-    # An empty gRPC message is five zero bytes. Creating a game also proves that Redis can be reached.
-    local call='printf "\0\0\0\0\0" | curl -sS -o /dev/null -D - --cacert /c/ca.crt "$@" --http2 --data-binary @- \
+    # An empty gRPC message is five zero bytes.
+    local call='printf "\0\0\0\0\0" | curl -sS -o /dev/null --cacert /c/ca.crt "$@" --http2 --data-binary @- \
         -H "content-type: application/grpc" -H "te: trailers" \
-        -w "%header{grpc-status} HTTP %{http_code}" https://game-service:5001/quizbuzzer.game.v1.HostService/CreateGame'
+        -w "HTTP %{http_code}" https://game-service:5001/quizbuzzer.game.v1.HostService/CreateGame'
     local curl=(--entrypoint sh curlimages/curl:latest -c "$call" sh)
-    with services web-certificates "${curl[@]}" --cert /c/tls.crt --key /c/tls.key >"$work/allowed"
-    tr -d '\r' <"$work/allowed" | grep -q '^grpc-status: 0' || fail "creating a game: $(cat "$work/allowed")"
-    pass "the web app can create a game, which is saved in Redis"
-    refused "the game service refuses host actions from the gateway" "HTTP 403" \
-        with services gateway-certificates "${curl[@]}" --cert /c/tls.crt --key /c/tls.key
-    refused "the game service refuses a caller without a certificate" "HTTP 403" \
+    refused "the game service refuses the web app if no host is signed in" "HTTP 40[13]" \
+        with services web-certificates "${curl[@]}" --cert /c/tls.crt --key /c/tls.key
+    refused "the game service refuses a caller without a certificate" "HTTP 40[13]" \
         with services web-certificates "${curl[@]}"
+}
+
+check_login_limit() {
+    # The first ten are refused for having no form token, and the rest by the limit.
+    local codes
+    codes=$(docker run --rm --network "${project}_web" --entrypoint sh curlimages/curl:latest -c \
+        'for i in $(seq 12); do curl -sk -o /dev/null -w "%{http_code} " -d x=y https://web-app:5001/login; done')
+    [[ "$codes" == *"429 429 " ]] || fail "login limit: $codes"
+    pass "the web app limits login attempts"
 }
 
 check_firmware() {
@@ -128,8 +144,11 @@ compose --profile tools build --quiet
 
 # The checks below use the certificates of the gateway and the emulator, and the broker allows one connection for
 # each certificate. So start those two services only afterwards.
-compose up --detach --wait --quiet-pull mosquitto redis game-service >/dev/null 2>&1 || fail "the system did not start"
-pass "the broker, Redis and the game service start"
+compose up --detach --wait --quiet-pull mosquitto redis web-app >/dev/null 2>&1 || fail "the system did not start"
+pass "the broker, Redis, and the game, auth and web services start"
+
+compose run --rm -T set-host-password <<<"$HOST_PASSWORD" >/dev/null 2>&1 || fail "the password could not be set"
+pass "the host's password can be set"
 
 # The checks do not affect each other, so run them together.
 jobs=()
@@ -143,6 +162,10 @@ for job in "${jobs[@]}"; do wait "$job" || result=1; done
 
 compose up --detach --wait >/dev/null 2>&1 || fail "the gateway or emulator did not start"
 play "emulated buzzers play full games from press to light"
+compose run --rm -T browser-tests >"$work/browser" 2>&1 || fail "browser: $(cat "$work/browser")"
+pass "a host runs a game from a browser, with a buzzer pressed on its page"
+# After the browser, which may get the same network address as this and would then be limited too.
+check_login_limit
 
 # None of these keeps anything in memory that matters, so games can be played as soon as they are back.
 compose kill mosquitto device-gateway game-service >/dev/null 2>&1

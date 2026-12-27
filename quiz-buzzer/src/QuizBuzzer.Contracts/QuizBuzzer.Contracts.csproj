@@ -5,6 +5,7 @@
     <PackageReference Include="Grpc.Tools" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
+    <Protobuf Include="auth.proto" GrpcServices="Both" />
     <Protobuf Include="game.proto" GrpcServices="Both" />
   </ItemGroup>
 </Project>

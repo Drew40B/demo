@@ -1,0 +1,26 @@
+@page "/games/{GameId}"
+@rendermode InteractiveServer
+@inherits GamePage
+
+<PageTitle>Scoreboard</PageTitle>
+<LiveNotice />
+@if (Game is not null)
+{
+    <h1>@(Game.QuestionNumber == 0 ? "Scoreboard" : $"Question {Game.QuestionNumber}")</h1>
+    <RoundStatus Game="Game" />
+    <ol class="scores">
+        @foreach (var player in Game.Players.OrderByDescending(p => p.Score).ThenBy(p => p.Name))
+        {
+            var won = player.BuzzerId == Game.Round?.Winner?.BuzzerId;
+            <li @key="player.BuzzerId" class="@(won ? "won" : player.LockedOut && Game.Round is not null ? "out" : "")">
+                <span>@player.Name</span>
+                <strong>@player.Score</strong>
+            </li>
+        }
+    </ol>
+}
+else if (!Loading)
+{
+    <h1>This game does not exist</h1>
+    <p>Final scores are kept for 24 hours. <a href="/">See the games in progress</a></p>
+}

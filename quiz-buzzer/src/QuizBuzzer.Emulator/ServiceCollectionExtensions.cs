@@ -23,4 +23,14 @@ public static class ServiceCollectionExtensions
 
         return services;
     }
+
+    /// <summary>Adds the buzzers on the web page. Needs <see cref="AddEmulatedBuzzers"/>.</summary>
+    public static IServiceCollection AddManualBuzzers(this IServiceCollection services)
+    {
+        services.AddSingleton<IManualBuzzers, ManualBuzzers>();
+        // Runs the same object in the background. AddHostedService<ManualBuzzers>() would create a second one.
+        services.AddHostedService(provider => (ManualBuzzers)provider.GetRequiredService<IManualBuzzers>());
+
+        return services;
+    }
 }

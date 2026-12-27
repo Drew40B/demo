@@ -4,7 +4,7 @@ A live quiz game with physical and emulated buzzers. Each player has either a Ra
 
 The game is deliberately simple. The interesting part is what sits behind it: **a service can be stopped in the middle of a game without losing a score.**
 
-> **Status:** design complete, game service complete with its rules, storage and gRPC API. Emulated buzzers play full games through the whole system. Next: [phase 6](#11-development-phases), the host controls and scoreboard. A real Pico 2 W still has to connect, to finish phase 4.
+> **Status:** design complete, game service complete with its rules, storage and gRPC API. A host can run a game from a browser, and anyone can watch the scores. Next: [phase 7](#11-development-phases), a review of everything so far. A real Pico 2 W still has to connect, to finish phase 4.
 
 ## Contents
 
@@ -95,6 +95,7 @@ Mosquitto and Redis are used as supplied, with configuration only.
 
 The emulator stands in for hardware. Each emulated buzzer has its own MQTT connection, client certificate and topics, exactly like a Pico. Nothing else in the system can tell the difference, and the emulator has no other route to the game.
 
+- **By hand, for now:** a simple page has a few buzzers with a button and a light. Anyone who opens it can press any of them, so it is reachable only from the same computer. Phase 8 replaces it with the page described next.
 - **In a browser:** a player opens the page and is given a free buzzer from a fixed pool, such as `web-07`. The page shows its ID, a button and a light.
 - **In automated tests:** a scripted mode presses buzzers without a browser. Each scripted buzzer presses at a random moment whenever it is open.
 
@@ -122,7 +123,7 @@ The game service offers three groups of operations, defined in [game.proto](src/
 
 - **Presses:** submitted by the device gateway.
 - **Host actions:** create a game, assign buzzers, remove buzzers, open a round, mark an answer, skip a question and end the game.
-- **Live updates:** a stream for the gateway and web app. Each new connection starts with a full snapshot, so a client that reconnects is immediately up to date. The web app follows one game, and the gateway follows all of them.
+- **Live updates:** a stream for the gateway and web app. Each new connection starts with a full snapshot, so a client that reconnects is immediately up to date. The gateway and the web app each follow all games with one stream, however many people are watching.
 
 Updates hold whole games, not differences, so a client only has to keep the latest. A refused host action returns an error that names the rule it broke.
 
@@ -207,11 +208,13 @@ Version 1 prepares for this in two ways: every press already includes a reaction
 ### Host login
 
 1. The host signs in through the web app, which passes the credentials to the auth service.
-2. The auth service checks the password hash and returns a JWT with a `host` role, signed with its private key.
+2. The auth service checks the password hash and returns a JWT with a `host` role, signed with its private key. The key is used only for this. The JWT lasts 4 hours unless configured otherwise, and at most a day.
 3. The web app stores the JWT in an encrypted cookie that scripts in the browser cannot read. The encryption keys are kept on persistent storage, so a restart does not sign anyone out.
-4. The web app sends the JWT with each host action. The game service verifies it with the auth service's public key.
+4. The web app sends the JWT with each host action. The game service verifies it with the auth service's public key. It accepts host actions only with both a valid JWT and the web app's certificate.
 
-Version 1 has one host account, configured through a secret.
+The web app allows each address ten login attempts a minute.
+
+Version 1 has one host account, configured through a secret that holds only a hash of the password.
 
 ### Online players
 
@@ -230,7 +233,7 @@ One CA issues every certificate, so a valid certificate only proves that its own
 
 - **Mosquitto** uses the name as the username for topic permissions, and as the client ID, so one buzzer cannot disconnect another. Each certificate can have only one connection at a time.
 - **Redis** gives access only to the name `game-service`, and only to the game's own keys.
-- **The game service** accepts presses only from `device-gateway` and host actions only from `web-app`. Both can follow live updates. Only the health check is open to callers without a certificate.
+- **The game service** accepts presses only from `device-gateway`, and host actions only from `web-app` with a host's JWT. Both can follow live updates. Only the health check is open to callers without a certificate.
 
 No secrets, private keys or contact details are committed to this repository, and an automated check enforces this.
 
@@ -245,7 +248,7 @@ Two ports are reachable from outside:
 | 8883 (MQTT over TLS) | Physical buzzers from outside; the emulator and gateway internally | Mosquitto, which must see each buzzer's certificate |
 | 443 (HTTPS) | Browsers | Web app in Compose, ingress in Kubernetes |
 
-The emulator has its own web address. In Kubernetes it shares port 443 through the ingress. In Compose, which has no ingress, it uses port 8443.
+The emulator has its own web address. In Kubernetes it shares port 443 through the ingress. In Compose, which has no ingress, it uses port 8443, and the web app uses 8442.
 
 In Kubernetes, port 8883 uses a TCP load balancer because an HTTP ingress would not pass the buzzer's certificate through to Mosquitto.
 
@@ -299,8 +302,8 @@ The build plan lists what can be demonstrated. Phases are the smaller pieces of 
 | **3. Game service API** | 1 | gRPC operations for presses and host actions, and the live update stream | A test client plays a full game over gRPC, and a client that reconnects gets a full snapshot | ✅ |
 | **4. Certificates and broker** | 1 | Certificate setup container, Mosquitto with per-buzzer topic permissions, encrypted Redis and gRPC connections, Docker Compose, and the early Pico 2 W check | Compose starts with every connection encrypted, the broker refuses a buzzer that uses another's topics, and a Pico connects with its certificate | Pico check left |
 | **5. Gateway and scripted buzzers** | 1 | Device gateway, the emulator's scripted mode, and a Compose run on every pull request | Emulated buzzers play a full game from press to LED | ✅ |
-| **6. Host and scoreboard** | 2 | Auth service, host login, host controls and public scoreboard | A signed-in host runs a game with scripted buzzers from a browser, and anyone can watch the scores | Next |
-| **7. Sanity check** | 1–2 | Full review of the architecture and code so far: whether the design still fits, whether the code matches it, and security, failure handling, tests, readability and documentation | Every finding is fixed, or recorded here with the reason for leaving it, and all tests pass | Planned |
+| **6. Host and scoreboard** | 2 | Auth service, host login, host controls, public scoreboard, and a simple page for pressing a buzzer by hand | A signed-in host runs a game with scripted buzzers from a browser, and anyone can watch the scores | ✅ |
+| **7. Sanity check** | 1–2 | Full review of the architecture and code so far: whether the design still fits, whether the code matches it, and security, failure handling, tests, readability and documentation | Every finding is fixed, or recorded here with the reason for leaving it, and all tests pass | Next |
 | **8. Browser buzzers** | 2 | The emulator's web page, buzzer pool, player cookies and rate limits | A host and several players complete a game using only browsers | Planned |
 | **9. Recovery test** | 3 | Automated test that kills and restarts the game service mid-round | The test passes on every pull request with scores and round intact | Planned |
 | **10. Kubernetes** | 4 | Kubernetes manifests, cert-manager, ingress and the MQTT load balancer, tested on `kind` | A full game runs on a local cluster | Planned |

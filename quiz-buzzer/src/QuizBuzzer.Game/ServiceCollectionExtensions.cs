@@ -12,24 +12,6 @@ namespace QuizBuzzer.Game;
 /// <summary>Registers and maps the services that Program.cs needs.</summary>
 public static partial class ServiceCollectionExtensions
 {
-    /// <summary>Adds this service's certificates, from the folder in the setting "Certificates:Path".</summary>
-    public static IServiceCollection AddCertificates(this IServiceCollection services)
-    {
-        services.AddSingleton(provider =>
-        {
-            var configuration = provider.GetRequiredService<IConfiguration>();
-            var folder = configuration["Certificates:Path"];
-            if (folder is null)
-            {
-                throw new InvalidOperationException("Setting 'Certificates:Path' is not set.");
-            }
-
-            return ServiceCertificates.Load(folder);
-        });
-
-        return services;
-    }
-
     /// <summary>Adds the Redis connection, using the connection string named "Redis".</summary>
     /// <remarks>
     /// One connection is shared by the whole service. It is created when first needed, so the health

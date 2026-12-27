@@ -1,4 +1,6 @@
 using System.Net;
+using Grpc.Core;
+using Grpc.Core.Interceptors;
 using Grpc.Net.Client;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -25,7 +27,7 @@ public sealed class GameServer : IAsyncDisposable
         var gateway = Connect(TestCertificates.Trusted.Issue("device-gateway"));
         var web = Connect(TestCertificates.Trusted.Issue("web-app"));
         Presses = new(gateway);
-        Host = new(web);
+        Host = new(web.Intercept(AddToken));
         Updates = new(web);
     }
 
@@ -66,6 +68,14 @@ public sealed class GameServer : IAsyncDisposable
         _factory.DeleteCertificates();
     }
 
+    // As the web app does for a host who is signed in.
+    private static Metadata AddToken(Metadata headers)
+    {
+        headers.Add("authorization", $"Bearer {TestTokens.Create()}");
+
+        return headers;
+    }
+
     private sealed class Factory(string redisConnectionString) : WebApplicationFactory<Program>
     {
         private readonly string _certificates = TestCertificates.Trusted.IssueToFolder("game-service");
@@ -74,6 +84,7 @@ public sealed class GameServer : IAsyncDisposable
 
         protected override void ConfigureWebHost(IWebHostBuilder builder) => builder
             .UseSetting("ConnectionStrings:Redis", redisConnectionString)
-            .UseSetting("Certificates:Path", _certificates);
+            .UseSetting("Certificates:Path", _certificates)
+            .UseSetting("Tokens:CertificateFile", TestTokens.WriteCertificate(_certificates));
     }
 }
