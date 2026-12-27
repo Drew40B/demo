@@ -11,7 +11,7 @@ For now, this folder holds only a check that a Pico 2 W can connect to the broke
 5. **Copy the files and run the check**, from the `firmware` folder:
 
    ```sh
-   mpremote mip install umqtt.simple
+   mpremote mip install umqtt.simple@1.8.1
    mpremote cp -r certificates config.py :
    mpremote run check_connection.py
    ```

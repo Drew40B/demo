@@ -3,6 +3,7 @@ using QuizBuzzer.Game.Access;
 using QuizBuzzer.Hosting;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Logging.AddShortLogs();
 
 // Deliberately does not check Redis: restarting this service would not fix a Redis outage.
 builder.Services.AddHealthChecks();

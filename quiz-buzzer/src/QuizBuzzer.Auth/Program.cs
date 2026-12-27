@@ -3,6 +3,7 @@ using QuizBuzzer.Auth;
 using QuizBuzzer.Hosting;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Logging.AddShortLogs();
 
 // Run by hand to set the host's password: docker compose run --rm set-host-password
 // It ends here, because the rest needs certificates that this command does not have.
