@@ -14,9 +14,6 @@ public interface IGameActions
 {
     Task<GameState> CreateGameAsync();
 
-    /// <summary>Returns the IDs of games that have not ended.</summary>
-    Task<IReadOnlyList<string>> ListActiveGamesAsync();
-
     /// <summary>Returns a game, or null if it does not exist or has expired.</summary>
     Task<GameState?> FindGameAsync(string gameId);
 
@@ -66,8 +63,6 @@ public sealed partial class GameActions(IGameStore store, IWinnerSelector winner
 
         return game;
     }
-
-    public Task<IReadOnlyList<string>> ListActiveGamesAsync() => store.ListActiveAsync();
 
     public Task<GameState?> FindGameAsync(string gameId) => store.FindAsync(gameId);
 

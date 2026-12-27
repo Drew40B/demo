@@ -8,12 +8,6 @@ namespace QuizBuzzer.Game.Updates;
 public interface IGameWatcher
 {
     /// <summary>
-    /// Returns a game's current state, then its new state after each change. Finishes when the game ends.
-    /// Throws <see cref="GameRuleException"/> if the game does not exist.
-    /// </summary>
-    IAsyncEnumerable<GameState> WatchGameAsync(string gameId, CancellationToken cancellationToken);
-
-    /// <summary>
     /// Returns every game that has not ended, which may be none, then the changed games after each change.
     /// A game is returned once more when it ends. Never finishes.
     /// </summary>
@@ -24,40 +18,11 @@ public interface IGameWatcher
 /// <remarks>
 /// Announcements only say where to look. The state always comes from the store, and is returned only if
 /// its version is newer than the last one, so repeated or combined announcements do no harm.
-/// Both methods subscribe before the first load, so that no change can fall between the two.
+/// It subscribes before the first load, so that no change can fall between the two.
 /// </remarks>
 public sealed partial class GameWatcher(IGameStore store, IGameChangeFeed feed, ILogger<GameWatcher> logger)
     : IGameWatcher
 {
-    public async IAsyncEnumerable<GameState> WatchGameAsync(
-        string gameId, [EnumeratorCancellation] CancellationToken cancellationToken)
-    {
-        await using var changes = await feed.SubscribeAsync();
-        var game = await store.FindAsync(gameId) ?? throw new GameRuleException(GameRuleViolation.GameNotFound);
-        yield return game;
-
-        while (!game.Ended)
-        {
-            var changed = await changes.WaitAsync(cancellationToken);
-            if (changed.Count > 0 && !changed.Contains(gameId))
-            {
-                continue;
-            }
-
-            var latest = await store.FindAsync(gameId) ?? throw new GameRuleException(GameRuleViolation.GameNotFound);
-            if (latest.Version > game.Version)
-            {
-                if (changed.Count == 0)
-                {
-                    LogFoundByRecheck(gameId, latest.Version);
-                }
-
-                game = latest;
-                yield return game;
-            }
-        }
-    }
-
     public async IAsyncEnumerable<IReadOnlyList<GameState>> WatchAllGamesAsync(
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {

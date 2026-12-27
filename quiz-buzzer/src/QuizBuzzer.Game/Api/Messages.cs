@@ -16,7 +16,7 @@ public static class Messages
         QuestionNumber = game.QuestionNumber,
         Round = game.Round?.ToView(),
         Ended = game.Ended,
-        Players = { game.Players.Values.Select(ToView) },
+        Players = { game.Players.Values.Select(player => player.ToView(game)) },
     };
 
     public static PressOutcome ToOutcome(this PressResult result) => result switch
@@ -59,11 +59,12 @@ public static class Messages
             : null,
     };
 
-    private static PlayerView ToView(Player player) => new()
+    private static PlayerView ToView(this Player player, GameState game) => new()
     {
         BuzzerId = player.BuzzerId,
         Name = player.Name,
         Score = player.Score,
         LockedOut = player.LockedOut,
+        Open = game.IsOpenFor(player),
     };
 }

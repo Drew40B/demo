@@ -105,6 +105,6 @@ public sealed class BuzzerStates
     private static BuzzerState GetState(GameView game, PlayerView player) => new(
         Assigned: true,
         RoundId: game.Round?.RoundId,
-        Open: game.Round is { Winner: null } && !player.LockedOut,
+        Open: player.Open,
         Led: game.Round?.Winner?.BuzzerId == player.BuzzerId);
 }

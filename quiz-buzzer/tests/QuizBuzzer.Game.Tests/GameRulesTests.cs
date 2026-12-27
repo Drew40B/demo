@@ -40,6 +40,21 @@ public class GameRulesTests
     }
 
     [Fact]
+    public void Buzzers_are_open_until_someone_wins_except_for_locked_out_players()
+    {
+        var open = TwoPlayers.OpenRound("r1");
+        var claimed = ClaimedBy(open, "a");
+        var next = claimed.MarkWrong("r1", "r2");
+
+        Assert.Equal([false, false], OpenFor(TwoPlayers));
+        Assert.Equal([true, true], OpenFor(open));
+        Assert.Equal([false, false], OpenFor(claimed));
+        Assert.Equal([false, true], OpenFor(next));
+
+        static IEnumerable<bool> OpenFor(GameState game) => game.Players.Values.Select(game.IsOpenFor);
+    }
+
+    [Fact]
     public void The_question_ends_when_every_player_is_locked_out()
     {
         var game = ClaimedBy(TwoPlayers.OpenRound("r1"), "a").MarkWrong("r1", "r2");

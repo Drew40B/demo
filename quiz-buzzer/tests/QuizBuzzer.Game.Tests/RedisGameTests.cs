@@ -48,9 +48,9 @@ public class RedisGameTests(RedisFixture redis)
         Assert.Equal(PressResult.Won, await PressAsync("b", r6));
         await _first.MarkRightAsync(id, r6);
 
-        Assert.Contains(id, await _first.ListActiveGamesAsync());
+        Assert.Contains(id, await redis.First.Store.ListActiveAsync());
         await _first.EndGameAsync(id);
-        Assert.DoesNotContain(id, await _first.ListActiveGamesAsync());
+        Assert.DoesNotContain(id, await redis.First.Store.ListActiveAsync());
 
         var final = await _second.FindGameAsync(id);
         Assert.True(final!.Ended);

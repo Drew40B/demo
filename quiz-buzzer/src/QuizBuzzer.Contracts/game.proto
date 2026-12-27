@@ -38,12 +38,12 @@ service HostService {
   rpc EndGame(EndGameRequest) returns (GameView);
 }
 
-// Live updates. Each message holds whole games, never differences, so a client only has to keep the latest.
-// Changes made close together may arrive as one update.
+// Used by the device gateway and the web app to follow games.
 service UpdateService {
-  // Follows one game, starting with its current state. The stream finishes after the game ends.
-  rpc WatchGame(WatchGameRequest) returns (stream GameView);
-  // Follows every game. The stream does not finish by itself.
+  // Returns one game as it is now, including one that ended in the last 24 hours.
+  rpc GetGame(GetGameRequest) returns (GameView);
+  // Follows every game. The stream does not finish by itself. Each message holds whole games, never differences,
+  // so a client only has to keep the latest. Changes made close together may arrive as one update.
   rpc WatchAllGames(WatchAllGamesRequest) returns (stream GamesUpdate);
 }
 
@@ -131,7 +131,7 @@ message EndGameRequest {
   string game_id = 1;
 }
 
-message WatchGameRequest {
+message GetGameRequest {
   string game_id = 1;
 }
 
@@ -175,4 +175,6 @@ message PlayerView {
   int32 score = 3;
   // Whether the player has answered the current question wrongly.
   bool locked_out = 4;
+  // Whether a press from this player would be accepted now.
+  bool open = 5;
 }
