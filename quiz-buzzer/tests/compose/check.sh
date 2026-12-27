@@ -10,8 +10,8 @@ redis=redis:8.12.2-alpine
 work=$(mktemp -d)
 # Any free port, so that this can run beside a normal copy.
 export MQTT_PORT=0 WEB_PORT=0 EMULATOR_PORT=0
-HOST_PASSWORD=$(openssl rand -hex 16)
-export HOST_PASSWORD
+# The default in compose.yaml, until the check replaces it.
+export HOST_PASSWORD=quiz-buzzer-demo
 
 compose() { docker compose --project-name $project "$@"; }
 
@@ -147,9 +147,6 @@ compose --profile tools build --quiet
 compose up --detach --wait --quiet-pull mosquitto redis web-app >/dev/null 2>&1 || fail "the system did not start"
 pass "the broker, Redis, and the game, auth and web services start"
 
-compose run --rm -T set-host-password <<<"$HOST_PASSWORD" >/dev/null 2>&1 || fail "the password could not be set"
-pass "the host's password can be set"
-
 # The checks do not affect each other, so run them together.
 jobs=()
 for check in check_topics check_broker check_redis check_game check_firmware; do
@@ -161,7 +158,12 @@ for job in "${jobs[@]}"; do wait "$job" || result=1; done
 [ $result -eq 0 ] || exit 1
 
 compose up --detach --wait >/dev/null 2>&1 || fail "the gateway or emulator did not start"
-play "emulated buzzers play full games from press to light"
+play "emulated buzzers play full games from press to light, using the default login"
+
+HOST_PASSWORD=$(openssl rand -hex 16)
+compose run --rm -T set-host-password <<<"$HOST_PASSWORD" >/dev/null 2>&1 || fail "the password could not be set"
+pass "the host's password can be changed"
+
 compose run --rm -T browser-tests >"$work/browser" 2>&1 || fail "browser: $(cat "$work/browser")"
 pass "a host runs a game from a browser, with a buzzer pressed on its page"
 # After the browser, which may get the same network address as this and would then be limited too.
