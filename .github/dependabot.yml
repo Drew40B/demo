@@ -15,6 +15,11 @@ updates:
     schedule: { interval: monthly }
     groups:
       nuget: { patterns: ["*"] }
+    # Moving to the next .NET is done by hand, for all of the project at once. Fixes for the current one still arrive.
+    ignore:
+      - { dependency-name: "Microsoft.AspNetCore.*", update-types: ["version-update:semver-major"] }
+      - { dependency-name: "Microsoft.Bcl.*", update-types: ["version-update:semver-major"] }
+      - { dependency-name: "Microsoft.Extensions.*", update-types: ["version-update:semver-major"] }
 
   - package-ecosystem: docker
     directories:
@@ -24,6 +29,9 @@ updates:
     schedule: { interval: monthly }
     groups:
       docker: { patterns: ["*"] }
+    # As for nuget above.
+    ignore:
+      - { dependency-name: "dotnet/*", update-types: ["version-update:semver-major"] }
 
   - package-ecosystem: docker-compose
     directory: /quiz-buzzer
