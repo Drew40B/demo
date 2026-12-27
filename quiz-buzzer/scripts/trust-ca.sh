@@ -1,8 +1,8 @@
 #!/bin/bash
 # Optional: removes the browser warning, by trusting this project's certificate authority (CA). For macOS and Linux.
 #
-#   deploy/certificates/trust-ca.sh            Trust it. Reads quiz-buzzer-ca.crt from the current folder.
-#   deploy/certificates/trust-ca.sh --remove   Stop trusting it.
+#   scripts/trust-ca.sh            Trust it. Reads quiz-buzzer-ca.crt from the current folder.
+#   scripts/trust-ca.sh --remove   Stop trusting it.
 #
 # Run this on the computer that has the browser, not in the dev container. It changes only your own user's settings.
 # Remove the CA when you have finished: whoever has its private key could imitate any website to your browser.

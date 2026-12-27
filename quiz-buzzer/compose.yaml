@@ -227,7 +227,7 @@ services:
       start_period: 20s
       start_interval: 1s
 
-  # Plays full games as the host and two more buzzers. Run by tests/compose/check.sh.
+  # Plays full games as the host and two more buzzers. Run by scripts/check.sh.
   system-tests:
     pull_policy: build
     build:
@@ -244,7 +244,7 @@ services:
       - web-certificates:/certificates/web-app:ro
       - emulator-certificates:/certificates/emulator:ro
 
-  # Runs a game in a real browser. Also run by tests/compose/check.sh.
+  # Runs a game in a real browser. Also run by scripts/check.sh.
   browser-tests:
     pull_policy: build
     build: tests/compose

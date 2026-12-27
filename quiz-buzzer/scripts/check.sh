@@ -2,7 +2,7 @@
 # Starts a separate copy of the system in Docker Compose, and checks that every connection is encrypted and that
 # each certificate can do only what it should. Then plays full games with emulated buzzers. Removes that copy afterwards, but not one started by hand.
 set -euo pipefail
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/.."
 
 project=quiz-buzzer-check
 mosquitto=eclipse-mosquitto:2.1.4-alpine

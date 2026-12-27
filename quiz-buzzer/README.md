@@ -39,8 +39,8 @@ The buzzers `web-01`, `web-02` and `web-03` press by themselves. Add any of thes
 
    | System | Trust it | Stop trusting it |
    |---|---|---|
-   | macOS, Linux | `deploy/certificates/trust-ca.sh` | `deploy/certificates/trust-ca.sh --remove` |
-   | Windows | `powershell -ExecutionPolicy Bypass -File deploy\certificates\trust-ca.ps1` | The same, followed by `-Remove` |
+   | macOS, Linux | `scripts/trust-ca.sh` | `scripts/trust-ca.sh --remove` |
+   | Windows | `powershell -ExecutionPolicy Bypass -File scripts\trust-ca.ps1` | The same, followed by `-Remove` |
 
 3. Restart the browser.
 
@@ -65,7 +65,7 @@ To connect a Pico 2 W, see [firmware/README.md](firmware/README.md).
 ## Test it
 
 - `dotnet test` runs the unit and API tests. It needs Docker, for Redis.
-- `tests/compose/check.sh` starts a separate copy of the system, checks its encryption and permissions, plays full games with emulated buzzers, and runs a game in a real browser. `dotnet test` skips those games.
+- `scripts/check.sh` starts a separate copy of the system, checks its encryption and permissions, plays full games with emulated buzzers, and runs a game in a real browser. `dotnet test` skips those games.
 
 ## Code style
 

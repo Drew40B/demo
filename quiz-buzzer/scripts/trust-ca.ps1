@@ -1,8 +1,8 @@
 # Optional: removes the browser warning, by trusting this project's certificate authority (CA). For Windows.
 #
-#   powershell -ExecutionPolicy Bypass -File deploy\certificates\trust-ca.ps1           Trust it. Reads
+#   powershell -ExecutionPolicy Bypass -File scripts\trust-ca.ps1           Trust it. Reads
 #                                                                quiz-buzzer-ca.crt from the current folder.
-#   powershell -ExecutionPolicy Bypass -File deploy\certificates\trust-ca.ps1 -Remove   Stop trusting it.
+#   powershell -ExecutionPolicy Bypass -File scripts\trust-ca.ps1 -Remove   Stop trusting it.
 #
 # Run this on the computer that has the browser, not in the dev container. It changes only your own user's settings.
 # Remove the CA when you have finished: whoever has its private key could imitate any website to your browser.
