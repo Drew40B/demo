@@ -72,7 +72,8 @@ services:
   game-service:
     build:
       context: .
-      dockerfile: src/QuizBuzzer.Game/Dockerfile
+      args:
+        PROJECT: src/QuizBuzzer.Game
     depends_on:
       certificates:
         condition: service_completed_successfully
@@ -91,6 +92,57 @@ services:
       interval: 10s
       start_period: 20s
       start_interval: 1s
+
+  device-gateway:
+    build:
+      context: .
+      args:
+        PROJECT: src/QuizBuzzer.Gateway
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+      game-service:
+        condition: service_healthy
+    restart: unless-stopped
+    environment:
+      Broker__Host: mqtt.quizbuzzer.internal
+      Certificates__Path: /certificates
+      Game__Address: https://game-service:5001
+    networks: [mqtt, services]
+    volumes:
+      - gateway-certificates:/certificates:ro
+
+  # For now, only buzzers that press by themselves whenever they are open.
+  emulator:
+    build:
+      context: .
+      args:
+        PROJECT: src/QuizBuzzer.Emulator
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+    restart: unless-stopped
+    environment:
+      Emulator__BrokerHost: mqtt.quizbuzzer.internal
+      Emulator__CertificatesPath: /certificates
+      Emulator__ScriptedBuzzers: web-01,web-02,web-03
+    networks: [mqtt]
+    volumes:
+      - emulator-certificates:/certificates:ro
+
+  # Plays full games as the host and two more buzzers. Run by tests/compose/check.sh.
+  system-tests:
+    build:
+      context: .
+      args:
+        PROJECT: tests/QuizBuzzer.System.Tests
+    profiles: [tools]
+    environment:
+      Game__Address: https://game-service:5001
+    networks: [mqtt, services]
+    volumes:
+      - web-certificates:/certificates/web-app:ro
+      - emulator-certificates:/certificates/emulator:ro
 
 networks:
   # Buzzers, the emulator and the gateway.

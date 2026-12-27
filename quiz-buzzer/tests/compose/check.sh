@@ -1,6 +1,6 @@
 #!/bin/bash
 # Starts a separate copy of the system in Docker Compose, and checks that every connection is encrypted and that
-# each certificate can do only what it should. Removes that copy afterwards, but not one started by hand.
+# each certificate can do only what it should. Then plays full games with emulated buzzers. Removes that copy afterwards, but not one started by hand.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -15,7 +15,7 @@ compose() { docker compose --project-name $project "$@"; }
 
 finish() {
     status=$?
-    [ $status -eq 0 ] || compose logs --tail 30 mosquitto game-service || true
+    [ $status -eq 0 ] || compose logs --tail 40 mosquitto game-service device-gateway emulator || true
     compose down --volumes --timeout 5 >/dev/null 2>&1 || true
     rm -rf "$work"
     exit $status
@@ -116,9 +116,20 @@ check_firmware() {
     pass "MicroPython connects with a physical buzzer's certificate"
 }
 
-compose build --quiet
-compose up --detach --wait --quiet-pull >/dev/null 2>&1 || fail "the system did not start"
-pass "every service starts"
+# play DESCRIPTION: plays full games through the running system.
+play() {
+    compose run --rm -T system-tests >"$work/play" 2>&1 || fail "$1: $(cat "$work/play")"
+    # If the tests were skipped, nothing was played.
+    grep -qE 'Failed: 0, Skipped: 0' "$work/play" || fail "$1: $(cat "$work/play")"
+    pass "$1"
+}
+
+compose --profile tools build --quiet
+
+# The checks below use the certificates of the gateway and the emulator, and the broker allows one connection for
+# each certificate. So start those two services only afterwards.
+compose up --detach --wait --quiet-pull mosquitto redis game-service >/dev/null 2>&1 || fail "the system did not start"
+pass "the broker, Redis and the game service start"
 
 # The checks do not affect each other, so run them together.
 jobs=()
@@ -129,4 +140,12 @@ done
 result=0
 for job in "${jobs[@]}"; do wait "$job" || result=1; done
 [ $result -eq 0 ] || exit 1
+
+compose up --detach --wait >/dev/null 2>&1 || fail "the gateway or emulator did not start"
+play "emulated buzzers play full games from press to light"
+
+# None of these keeps anything in memory that matters, so games can be played as soon as they are back.
+compose kill mosquitto device-gateway game-service >/dev/null 2>&1
+compose up --detach --wait >/dev/null 2>&1 || fail "the system did not start again"
+play "full games can be played after the broker, gateway and game service are killed"
 echo "All checks passed."
