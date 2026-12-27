@@ -4,7 +4,7 @@ A live quiz game with physical and emulated buzzers. Each player has either a Ra
 
 The game is deliberately simple. The interesting part is what sits behind it: **a service can be stopped in the middle of a game without losing a score.**
 
-> **Status:** design complete, game service complete with its rules, storage and gRPC API. Next: [phase 4](#11-development-phases), certificates and the broker.
+> **Status:** design complete, game service complete with its rules, storage and gRPC API. Certificates, the broker and Docker Compose are in place. To finish [phase 4](#11-development-phases), a real Pico 2 W still has to connect.
 
 ## Contents
 
@@ -222,7 +222,13 @@ A private certificate authority (CA) issues the certificates for buzzers and ser
 - **Docker Compose:** a one-shot setup container creates the CA if none exists, issues the certificates and exits. Other services start only after it succeeds. Only this container can read the CA's private key.
 - **Kubernetes:** cert-manager issues and renews service certificates and stores them as Kubernetes Secrets.
 
-Services read certificate files from a folder in both environments, so their code is the same.
+Services read certificate files from a folder in both environments, so their code is the same. They read them at startup, so a renewed certificate takes effect after a restart.
+
+One CA issues every certificate, so a valid certificate only proves that its owner belongs to the system. The name in it decides what the owner may do:
+
+- **Mosquitto** uses the name as the username for topic permissions, and as the client ID, so one buzzer cannot disconnect another. Each certificate can have only one connection at a time.
+- **Redis** gives access only to the name `game-service`, and only to the game's own keys.
+- **The game service** accepts presses only from `device-gateway` and host actions only from `web-app`. Both can follow live updates. Only the health check is open to callers without a certificate.
 
 No secrets, private keys or contact details are committed to this repository, and an automated check enforces this.
 
@@ -289,7 +295,7 @@ The build plan lists what can be demonstrated. Phases are the smaller pieces of 
 | **1. Establish foundation** | 1 | .NET solution, game service skeleton with a health check, devcontainer, and pull request checks for the build, tests and secrets | The skeleton builds and its test passes on a pull request | ✅ |
 | **2. Game rules and Redis** | 1 | Games, rounds, lockouts, scores and buzzer assignments stored in Redis, with the atomic claim script | Tests against a real Redis play a full game, and simultaneous presses always give exactly one winner | ✅ |
 | **3. Game service API** | 1 | gRPC operations for presses and host actions, and the live update stream | A test client plays a full game over gRPC, and a client that reconnects gets a full snapshot | ✅ |
-| **4. Certificates and broker** | 1 | Certificate setup container, Mosquitto with per-buzzer topic permissions, encrypted Redis and gRPC connections, Docker Compose, and the early Pico 2 W check | Compose starts with every connection encrypted, the broker refuses a buzzer that uses another's topics, and a Pico connects with its certificate | Next |
+| **4. Certificates and broker** | 1 | Certificate setup container, Mosquitto with per-buzzer topic permissions, encrypted Redis and gRPC connections, Docker Compose, and the early Pico 2 W check | Compose starts with every connection encrypted, the broker refuses a buzzer that uses another's topics, and a Pico connects with its certificate | Pico check left |
 | **5. Gateway and scripted buzzers** | 1 | Device gateway, the emulator's scripted mode, and a Compose run on every pull request | Emulated buzzers play a full game from press to LED | Planned |
 | **6. Host and scoreboard** | 2 | Auth service, host login, host controls and public scoreboard | A signed-in host runs a game with scripted buzzers from a browser, and anyone can watch the scores | Planned |
 | **7. Browser buzzers** | 2 | The emulator's web page, buzzer pool, player cookies and rate limits | A host and several players complete a game using only browsers | Planned |

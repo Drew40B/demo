@@ -1,4 +1,6 @@
 using System.Net;
+using QuizBuzzer.Certificates;
+using QuizBuzzer.Game.Access;
 using QuizBuzzer.Game.Api;
 using QuizBuzzer.Game.Presses;
 using QuizBuzzer.Game.Storage;
@@ -10,10 +12,29 @@ namespace QuizBuzzer.Game;
 /// <summary>Registers and maps the services that Program.cs needs.</summary>
 public static partial class ServiceCollectionExtensions
 {
+    /// <summary>Adds this service's certificates, from the folder in the setting "Certificates:Path".</summary>
+    public static IServiceCollection AddCertificates(this IServiceCollection services)
+    {
+        services.AddSingleton(provider =>
+        {
+            var configuration = provider.GetRequiredService<IConfiguration>();
+            var folder = configuration["Certificates:Path"];
+            if (folder is null)
+            {
+                throw new InvalidOperationException("Setting 'Certificates:Path' is not set.");
+            }
+
+            return ServiceCertificates.Load(folder);
+        });
+
+        return services;
+    }
+
     /// <summary>Adds the Redis connection, using the connection string named "Redis".</summary>
     /// <remarks>
     /// One connection is shared by the whole service. It is created when first needed, so the health
-    /// endpoint works even without a connection string.
+    /// endpoint works even without a connection string. With "ssl=true" in the connection string, it is
+    /// encrypted and uses this service's certificate instead of a password.
     /// </remarks>
     public static IServiceCollection AddRedis(this IServiceCollection services) =>
         services.AddSingleton<IConnectionMultiplexer>(provider =>
@@ -24,6 +45,12 @@ public static partial class ServiceCollectionExtensions
 
             // Start even if Redis is down, and keep trying to connect in the background.
             options.AbortOnConnectFail = false;
+
+            if (options.Ssl)
+            {
+                options.SslClientAuthenticationOptions =
+                    provider.GetRequiredService<ServiceCertificates>().CreateClientOptions;
+            }
 
             var logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger("QuizBuzzer.Game.Redis");
             var redis = ConnectionMultiplexer.Connect(options);
@@ -61,9 +88,9 @@ public static partial class ServiceCollectionExtensions
     /// <summary>Makes the gRPC operations in game.proto available.</summary>
     public static void MapGameApi(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGrpcService<PressApi>();
-        endpoints.MapGrpcService<HostApi>();
-        endpoints.MapGrpcService<UpdateApi>();
+        endpoints.MapGrpcService<PressApi>().RequireAuthorization(CallerAccess.SubmitPresses);
+        endpoints.MapGrpcService<HostApi>().RequireAuthorization(CallerAccess.ControlGames);
+        endpoints.MapGrpcService<UpdateApi>().RequireAuthorization(CallerAccess.WatchGames);
     }
 
     // Redis uses one connection for commands (Interactive) and another for announcements (Subscription).

@@ -1,0 +1,11 @@
+# Anything not listed here is refused.
+
+user device-gateway
+topic read buzzers/+/press
+topic read buzzers/+/status
+topic write buzzers/+/state
+
+# For every client, %u is the name in its certificate. A buzzer can therefore use only its own topics.
+pattern write buzzers/%u/press
+pattern write buzzers/%u/status
+pattern read buzzers/%u/state

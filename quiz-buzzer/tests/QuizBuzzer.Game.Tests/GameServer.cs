@@ -2,29 +2,31 @@ using System.Net;
 using Grpc.Net.Client;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.Server.Kestrel.Core;
+using QuizBuzzer.Certificates;
 using QuizBuzzer.Contracts;
 
 namespace QuizBuzzer.Game.Tests;
 
-/// <summary>The whole game service, listening on a real port, with a client for each part of its API.</summary>
-/// <remarks>Uses real connections, because the in-memory test server does not close streams as Kestrel does.</remarks>
+/// <summary>
+/// The whole game service, listening on a real encrypted port, with a client for each part of its API. Each
+/// client uses the certificate of the service that would normally call that part.
+/// </summary>
+/// <remarks>Uses real connections, because the in-memory test server has no encryption or certificates.</remarks>
 public sealed class GameServer : IAsyncDisposable
 {
     private readonly Factory _factory;
-    private readonly GrpcChannel _channel;
+    private readonly List<GrpcChannel> _channels = [];
 
     public GameServer(string redisConnectionString)
     {
         _factory = new Factory(redisConnectionString);
-
-        // Without encryption, a port must be told to expect HTTP/2, which gRPC needs.
-        _factory.UseKestrel(options => options.Listen(IPAddress.Loopback, 0, port => port.Protocols = HttpProtocols.Http2));
+        _factory.UseKestrel(options => options.Listen(IPAddress.Loopback, 0, port => port.UseHttps()));
         _factory.StartServer();
-        _channel = GrpcChannel.ForAddress(_factory.ClientOptions.BaseAddress);
-        Presses = new(_channel);
-        Host = new(_channel);
-        Updates = new(_channel);
+        var gateway = Connect(TestCertificates.Trusted.Issue("device-gateway"));
+        var web = Connect(TestCertificates.Trusted.Issue("web-app"));
+        Presses = new(gateway);
+        Host = new(web);
+        Updates = new(web);
     }
 
     public PressService.PressServiceClient Presses { get; }
@@ -33,18 +35,45 @@ public sealed class GameServer : IAsyncDisposable
 
     public UpdateService.UpdateServiceClient Updates { get; }
 
+    public Uri Address => new UriBuilder(_factory.ClientOptions.BaseAddress) { Scheme = "https", Host = "127.0.0.1" }.Uri;
+
+    /// <summary>Connects with any certificate, or with none.</summary>
+    public GrpcChannel Connect(ServiceCertificates? certificates)
+    {
+        var channel = GrpcChannel.ForAddress(
+            Address, new() { HttpHandler = CreateHandler(certificates), DisposeHttpClient = true });
+        _channels.Add(channel);
+
+        return channel;
+    }
+
+    /// <summary>Always checks the service's certificate, whichever one the client offers.</summary>
+    public static SocketsHttpHandler CreateHandler(ServiceCertificates? certificates)
+    {
+        var options = TestCertificates.Trusted.Issue("client").CreateClientOptions();
+        options.ClientCertificateContext = certificates?.CreateClientOptions().ClientCertificateContext;
+
+        return new() { SslOptions = options };
+    }
+
     /// <summary>Stops the service but leaves the clients open, as when the service is restarted.</summary>
     public ValueTask StopAsync() => _factory.DisposeAsync();
 
     public async ValueTask DisposeAsync()
     {
-        _channel.Dispose();
+        _channels.ForEach(channel => channel.Dispose());
         await StopAsync();
+        _factory.DeleteCertificates();
     }
 
     private sealed class Factory(string redisConnectionString) : WebApplicationFactory<Program>
     {
-        protected override void ConfigureWebHost(IWebHostBuilder builder) =>
-            builder.UseSetting("ConnectionStrings:Redis", redisConnectionString);
+        private readonly string _certificates = TestCertificates.Trusted.IssueToFolder("game-service");
+
+        public void DeleteCertificates() => Directory.Delete(_certificates, recursive: true);
+
+        protected override void ConfigureWebHost(IWebHostBuilder builder) => builder
+            .UseSetting("ConnectionStrings:Redis", redisConnectionString)
+            .UseSetting("Certificates:Path", _certificates);
     }
 }

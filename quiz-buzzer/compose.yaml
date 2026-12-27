@@ -1,0 +1,114 @@
+# Runs the system locally: docker compose up --build
+#
+# Each service sees only its own certificate folder, and joins only the networks it needs.
+name: quiz-buzzer
+
+services:
+  # Creates the certificate authority and all certificates, then exits. Nothing else can read the CA's key.
+  certificates:
+    build: deploy/certificates
+    command: services
+    network_mode: none
+    volumes:
+      - ca:/ca
+      - mosquitto-certificates:/certificates/mosquitto
+      - redis-certificates:/certificates/redis
+      - game-certificates:/certificates/game-service
+      - gateway-certificates:/certificates/device-gateway
+      - web-certificates:/certificates/web-app
+      - emulator-certificates:/certificates/emulator
+
+  # Run by hand to set up a physical buzzer: docker compose run --rm buzzer-certificate pico-01
+  buzzer-certificate:
+    build: deploy/certificates
+    entrypoint: [issue, buzzer]
+    profiles: [tools]
+    network_mode: none
+    volumes:
+      - ca:/ca
+      - ./firmware/certificates:/buzzers
+
+  mosquitto:
+    image: eclipse-mosquitto:2.1.4-alpine
+    depends_on:
+      certificates:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    ports:
+      - "${MQTT_PORT:-8883}:8883"
+    networks:
+      mqtt:
+        # The one name in the broker's certificate, wherever it runs.
+        aliases: [mqtt.quizbuzzer.internal]
+    volumes:
+      - ./deploy/mosquitto:/mosquitto/config:ro
+      - mosquitto-certificates:/certificates:ro
+      - mosquitto-data:/mosquitto/data
+    healthcheck:
+      # Only looks for the open port. Connecting without a certificate would fill the log with errors.
+      test: netstat -ltn | grep -q ':8883 '
+      interval: 10s
+      start_period: 10s
+      start_interval: 1s
+
+  redis:
+    image: redis:8.12.2-alpine
+    command: redis-server /usr/local/etc/redis/redis.conf
+    depends_on:
+      certificates:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    networks: [storage]
+    volumes:
+      - ./deploy/redis:/usr/local/etc/redis:ro
+      - redis-certificates:/certificates:ro
+      - redis-data:/data
+    healthcheck:
+      test: netstat -ltn | grep -q ':6379 '
+      interval: 10s
+      start_period: 10s
+      start_interval: 1s
+
+  game-service:
+    build:
+      context: .
+      dockerfile: src/QuizBuzzer.Game/Dockerfile
+    depends_on:
+      certificates:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    environment:
+      ConnectionStrings__Redis: redis:6379,ssl=true
+      Certificates__Path: /certificates
+    networks: [storage, services]
+    volumes:
+      - game-certificates:/certificates:ro
+    healthcheck:
+      # Checks itself, so there is no need to verify the certificate.
+      test: wget -q -O /dev/null --no-check-certificate https://localhost:5001/health
+      interval: 10s
+      start_period: 20s
+      start_interval: 1s
+
+networks:
+  # Buzzers, the emulator and the gateway.
+  mqtt:
+  # Only the game service talks to Redis.
+  storage:
+    internal: true
+  # Calls between services.
+  services:
+    internal: true
+
+volumes:
+  ca:
+  mosquitto-certificates:
+  redis-certificates:
+  game-certificates:
+  gateway-certificates:
+  web-certificates:
+  emulator-certificates:
+  mosquitto-data:
+  redis-data:

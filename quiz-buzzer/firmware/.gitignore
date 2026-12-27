@@ -1,0 +1,3 @@
+# Private keys and Wi-Fi passwords must never be committed.
+certificates/
+config.py

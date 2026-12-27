@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/QuizBuzzer.Certificates/QuizBuzzer.Certificates.csproj" />
     <Project Path="src/QuizBuzzer.Contracts/QuizBuzzer.Contracts.csproj" />
     <Project Path="src/QuizBuzzer.Game/QuizBuzzer.Game.csproj" />
   </Folder>
