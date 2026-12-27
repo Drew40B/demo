@@ -2,7 +2,7 @@
 @rendermode InteractiveServer
 @attribute [Authorize]
 @inherits GamePage
-@inject IGameHost GameHost
+@inject IHostActions Actions
 @inject NavigationManager Navigation
 
 <PageTitle>Host a game</PageTitle>
@@ -26,14 +26,14 @@
         {
             @if (round.Winner is not null)
             {
-                <button class="right" disabled="@Disabled" @onclick="() => RunAsync(() => GameHost.MarkAnswerAsync(GameId, round.RoundId, true))">Right</button>
-                <button class="wrong" disabled="@Disabled" @onclick="() => RunAsync(() => GameHost.MarkAnswerAsync(GameId, round.RoundId, false))">Wrong</button>
+                <button class="right" disabled="@Disabled" @onclick="() => RunAsync(() => Actions.MarkAnswerAsync(GameId, round.RoundId, true))">Right</button>
+                <button class="wrong" disabled="@Disabled" @onclick="() => RunAsync(() => Actions.MarkAnswerAsync(GameId, round.RoundId, false))">Wrong</button>
             }
-            <button disabled="@Disabled" @onclick="() => RunAsync(() => GameHost.SkipQuestionAsync(GameId, round.RoundId))">Skip question</button>
+            <button disabled="@Disabled" @onclick="() => RunAsync(() => Actions.SkipQuestionAsync(GameId, round.RoundId))">Skip question</button>
         }
         else if (betweenQuestions)
         {
-            <button class="primary" disabled="@(Disabled || Game.Players.Count == 0)" @onclick="() => RunAsync(() => GameHost.OpenRoundAsync(GameId))">Open buzzers</button>
+            <button class="primary" disabled="@(Disabled || Game.Players.Count == 0)" @onclick="() => RunAsync(() => Actions.OpenRoundAsync(GameId))">Open buzzers</button>
         }
     </div>
 
@@ -56,7 +56,7 @@
                     <td>
                         @if (betweenQuestions)
                         {
-                            <button class="link" disabled="@Disabled" aria-label="Remove @player.Name" @onclick="() => RunAsync(() => GameHost.RemoveBuzzerAsync(GameId, player.BuzzerId))">Remove</button>
+                            <button class="link" disabled="@Disabled" aria-label="Remove @player.Name" @onclick="() => RunAsync(() => Actions.RemoveBuzzerAsync(GameId, player.BuzzerId))">Remove</button>
                         }
                     </td>
                 </tr>
@@ -82,7 +82,7 @@
             @if (_confirmEnd)
             {
                 <span>End the game for everyone?</span>
-                <button class="wrong" disabled="@Disabled" @onclick="() => RunAsync(() => GameHost.EndGameAsync(GameId))">Yes, end it</button>
+                <button class="wrong" disabled="@Disabled" @onclick="() => RunAsync(() => Actions.EndGameAsync(GameId))">Yes, end it</button>
                 <button @onclick="() => _confirmEnd = false">Keep playing</button>
             }
             else
@@ -110,7 +110,7 @@ else if (!Loading)
     private async Task AddPlayerAsync()
     {
         var added = await RunAsync(() =>
-            GameHost.AssignBuzzerAsync(GameId, _newPlayer.BuzzerId!.Trim(), _newPlayer.Name!.Trim()));
+            Actions.AssignBuzzerAsync(GameId, _newPlayer.BuzzerId!.Trim(), _newPlayer.Name!.Trim()));
         if (added)
         {
             _newPlayer = new();

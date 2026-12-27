@@ -57,11 +57,16 @@ def play(browser):
     # Scripts in the page must not be able to read the login.
     assert host.evaluate("document.cookie") == ""
 
+    # Opened before there is a game, to check that the list updates by itself.
+    home = open_page(browser, WEB)
+    expect(home.get_by_text("No game is being played right now.")).to_be_visible()
+
     host.get_by_role("button", name="New game").click()
     host.wait_for_url("**/host/games/*")
     game_id = host.url.rsplit("/", 1)[1]
     add_player(host, "web-04", "Ann")
     add_player(host, "web-05", "Bob")
+    expect(home.get_by_role("link", name="Ann, Bob")).to_be_visible()
     host.get_by_label("Buzzer ID").fill("web-04")
     host.get_by_label("Player name").fill("Cat")
     host.get_by_role("button", name="Add player").click()
@@ -88,6 +93,10 @@ def play(browser):
     screenshot(ann, "buzzer-won")
     host.get_by_role("button", name="Wrong").click()
     expect(ann.get_by_text("Closed for you this round.")).to_be_visible()
+    # Ann's name is crossed out, but not her score.
+    crossed_out = re.compile("line-through")
+    expect(viewer.get_by_text("Ann", exact=True)).to_have_css("text-decoration", crossed_out)
+    expect(viewer.locator(".out")).not_to_have_css("text-decoration", crossed_out)
     bob.get_by_role("button", name="Buzz").click()
     host.get_by_role("button", name="Right").click()
     expect(viewer.get_by_role("listitem").first).to_have_text(re.compile(r"Bob\s*1"))
@@ -96,6 +105,7 @@ def play(browser):
     host.get_by_role("button", name="End game").click()
     host.get_by_role("button", name="Yes, end it").click()
     expect(viewer.get_by_text("Final scores")).to_be_visible()
+    expect(home.get_by_text("No game is being played right now.")).to_be_visible()
 
     # The scores can still be opened afterwards, but an unknown game cannot.
     viewer.reload()

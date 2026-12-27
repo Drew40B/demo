@@ -6,9 +6,10 @@
 // Errors:
 //   INVALID_ARGUMENT     A required value is missing.
 //   NOT_FOUND            The game does not exist or has expired.
-//   FAILED_PRECONDITION  The rules do not allow the action now. The "game-rule-violation" trailer says why,
-//                        for example "QuestionInProgress".
+//   FAILED_PRECONDITION  The rules do not allow the action now.
 //   UNAVAILABLE          Redis cannot be reached or the service is stopping. Try again.
+//
+// If a rule was broken, the "game-rule-violation" trailer holds the name of a Refusal, for example "QuestionInProgress".
 
 syntax = "proto3";
 
@@ -101,6 +102,23 @@ enum Verdict {
   VERDICT_UNSPECIFIED = 0;
   VERDICT_RIGHT = 1;
   VERDICT_WRONG = 2;
+}
+
+// Why a host action was refused.
+enum Refusal {
+  REFUSAL_UNSPECIFIED = 0;
+  REFUSAL_GAME_NOT_FOUND = 1;
+  REFUSAL_GAME_ENDED = 2;
+  // The action is only allowed between questions.
+  REFUSAL_QUESTION_IN_PROGRESS = 3;
+  REFUSAL_NO_PLAYERS = 4;
+  // The buzzer is already in this game or another one.
+  REFUSAL_BUZZER_ALREADY_ASSIGNED = 5;
+  REFUSAL_BUZZER_NOT_ASSIGNED = 6;
+  // The action names a round that has already closed.
+  REFUSAL_ROUND_NOT_CURRENT = 7;
+  // Nobody has buzzed yet, so there is no answer to mark.
+  REFUSAL_ROUND_NOT_CLAIMED = 8;
 }
 
 message SkipQuestionRequest {

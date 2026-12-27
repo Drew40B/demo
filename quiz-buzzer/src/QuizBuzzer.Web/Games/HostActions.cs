@@ -6,7 +6,7 @@ using QuizBuzzer.Web.Login;
 namespace QuizBuzzer.Web.Games;
 
 /// <summary>Carries out the host's actions. Each throws <see cref="HostActionException"/> if it does not work.</summary>
-public interface IGameHost
+public interface IHostActions
 {
     Task<GameView> CreateGameAsync();
 
@@ -31,8 +31,8 @@ public sealed class HostActionException(string message, bool mustSignIn = false)
 }
 
 /// <summary>Calls the game service with the signed-in host's token. The rules are all decided there.</summary>
-public sealed partial class GameHost(
-    HostService.HostServiceClient client, AuthenticationStateProvider authentication, ILogger<GameHost> logger) : IGameHost
+public sealed partial class HostActions(
+    HostService.HostServiceClient client, AuthenticationStateProvider authentication, ILogger<HostActions> logger) : IHostActions
 {
     public Task<GameView> CreateGameAsync() =>
         CallAsync(options => client.CreateGameAsync(new(), options));
@@ -77,19 +77,25 @@ public sealed partial class GameHost(
         }
     }
 
-    // The names come from the game service's rules. See the errors in game.proto.
-    private static string Describe(RpcException error) => error.Trailers.GetValue("game-rule-violation") switch
+    private static string Describe(RpcException error) => error.Trailers.GetValue(GameErrors.RefusalTrailer) switch
     {
-        "GameNotFound" => "This game no longer exists.",
-        "GameEnded" => "This game has already ended.",
-        "QuestionInProgress" => "Finish or skip the current question first.",
-        "NoPlayers" => "Add at least one player first.",
-        "BuzzerAlreadyAssigned" => "That buzzer is already in a game.",
-        "BuzzerNotAssigned" => "That buzzer is not in this game.",
-        "RoundNotCurrent" => "That round has already finished.",
-        "RoundNotClaimed" => "Nobody has buzzed yet.",
-        _ when error.StatusCode == StatusCode.InvalidArgument => "Please fill in every field.",
-        _ => "The game service cannot be reached right now. Please try again.",
+        { } name => Describe(Enum.TryParse<Refusal>(name, out var refusal) ? refusal : Refusal.Unspecified),
+        null when error.StatusCode == StatusCode.InvalidArgument => "Please fill in every field.",
+        null => "The game service cannot be reached right now. Please try again.",
+    };
+
+    private static string Describe(Refusal refusal) => refusal switch
+    {
+        Refusal.GameNotFound => "This game no longer exists.",
+        Refusal.GameEnded => "This game has already ended.",
+        Refusal.QuestionInProgress => "Finish or skip the current question first.",
+        Refusal.NoPlayers => "Add at least one player first.",
+        Refusal.BuzzerAlreadyAssigned => "That buzzer is already in a game.",
+        Refusal.BuzzerNotAssigned => "That buzzer is not in this game.",
+        Refusal.RoundNotCurrent => "That round has already finished.",
+        Refusal.RoundNotClaimed => "Nobody has buzzed yet.",
+        // A rule that this version of the web app does not know.
+        _ => "The game does not allow that right now.",
     };
 
     [LoggerMessage(LogLevel.Warning, "A host action failed: {Status}")]
