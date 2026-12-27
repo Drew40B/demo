@@ -1,4 +1,5 @@
 using Grpc.Core;
+using Grpc.Core.Interceptors;
 using Grpc.Net.Client;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -15,7 +16,7 @@ namespace QuizBuzzer.System.Tests;
 /// Plays games through the whole system, from a press to the winner's light. tests/compose/check.sh runs these in a
 /// container beside the real services. Anywhere else, they are skipped.
 /// </summary>
-/// <remarks>The tests act as the host, using the web app's certificate, because the web app does not exist yet.</remarks>
+/// <remarks>The tests act as the web app, using its certificate. browser_test.py covers the web app itself.</remarks>
 public sealed class FullGameTests : IAsyncLifetime
 {
     private static readonly string? GameAddress = Environment.GetEnvironmentVariable("Game__Address");
@@ -29,21 +30,23 @@ public sealed class FullGameTests : IAsyncLifetime
     private HostService.HostServiceClient _host = null!;
     private UpdateService.UpdateServiceClient _updates = null!;
 
-    public ValueTask InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         Assert.SkipWhen(GameAddress is null, "Needs the whole system. Run tests/compose/check.sh instead.");
         _timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        _channel = GrpcChannel.ForAddress(GameAddress!, new()
-        {
-            HttpHandler = new SocketsHttpHandler
-            {
-                SslOptions = ServiceCertificates.Load("/certificates/web-app").CreateClientOptions(),
-            },
-        });
-        _host = new(_channel);
+        _channel = Connect(GameAddress!);
         _updates = new(_channel);
 
-        return ValueTask.CompletedTask;
+        using var auth = Connect(Environment.GetEnvironmentVariable("Auth__Address")!);
+        var password = Environment.GetEnvironmentVariable("HOST_PASSWORD");
+        var login = await new AuthService.AuthServiceClient(auth).LoginAsync(
+            new() { Username = "host", Password = password }, cancellationToken: _timeout.Token);
+        _host = new(_channel.Intercept(headers =>
+        {
+            headers.Add("authorization", $"Bearer {login.Token}");
+
+            return headers;
+        }));
     }
 
     public async ValueTask DisposeAsync()
@@ -126,6 +129,14 @@ public sealed class FullGameTests : IAsyncLifetime
         Assert.Equal(winners[^1], Assert.Single(game.Players, p => p.Score == 1).BuzzerId);
         await _host.EndGameAsync(new() { GameId = id }, cancellationToken: _timeout.Token);
     }
+
+    private static GrpcChannel Connect(string address) => GrpcChannel.ForAddress(address, new()
+    {
+        HttpHandler = new SocketsHttpHandler
+        {
+            SslOptions = ServiceCertificates.Load("/certificates/web-app").CreateClientOptions(),
+        },
+    });
 
     private IEmulatedBuzzer StartBuzzer(string id)
     {

@@ -15,6 +15,7 @@ public sealed class CallerAccessTests(RedisFixture redis) : IAsyncLifetime
 
     public ValueTask DisposeAsync() => _server.DisposeAsync();
 
+    // Everyone here also has a valid host token, which must not be enough by itself.
     [Theory]
     [InlineData("device-gateway", true, false, true)]
     [InlineData("web-app", false, true, true)]
@@ -54,14 +55,40 @@ public sealed class CallerAccessTests(RedisFixture redis) : IAsyncLifetime
             new() { SslOptions = authority.Issue("web-app").CreateClientOptions() };
     }
 
+    [Fact]
+    public async Task Host_actions_need_a_valid_token()
+    {
+        var web = _server.Connect(TestCertificates.Trusted.Issue("web-app"));
+        using var other = new TestCertificates();
+
+        Assert.True(await CanCreateGameAsync(web, TestTokens.Create()));
+        Assert.False(await CanCreateGameAsync(web, null));
+        Assert.False(await CanCreateGameAsync(web, "nonsense"));
+        Assert.False(await CanCreateGameAsync(web, TestTokens.Create(role: "player")));
+        Assert.False(await CanCreateGameAsync(web, TestTokens.Create(audience: "another-service")));
+        Assert.False(await CanCreateGameAsync(web, TestTokens.Create(lifetime: TimeSpan.FromMinutes(-2))));
+        Assert.False(await CanCreateGameAsync(web, TestTokens.Create(signer: other.Issue("host-tokens").Own)));
+    }
+
+    private static Task<bool> CanCreateGameAsync(GrpcChannel channel, string? token)
+    {
+        var headers = new Metadata();
+        if (token is not null)
+        {
+            headers.Add("authorization", $"Bearer {token}");
+        }
+
+        return IsAllowedAsync(async () => await new HostService.HostServiceClient(channel)
+            .CreateGameAsync(new(), headers, cancellationToken: TestContext.Current.CancellationToken));
+    }
+
     private static async Task AssertAccessAsync(GrpcChannel channel, bool presses, bool host, bool updates)
     {
         var cancel = TestContext.Current.CancellationToken;
 
         Assert.Equal(presses, await IsAllowedAsync(async () => await new PressService.PressServiceClient(channel)
             .SubmitPressAsync(new() { BuzzerId = "nobody", RoundId = "none" }, cancellationToken: cancel)));
-        Assert.Equal(host, await IsAllowedAsync(async () => await new HostService.HostServiceClient(channel)
-            .CreateGameAsync(new(), cancellationToken: cancel)));
+        Assert.Equal(host, await CanCreateGameAsync(channel, TestTokens.Create()));
         Assert.Equal(updates, await IsAllowedAsync(async () =>
         {
             using var watch = new UpdateService.UpdateServiceClient(channel).WatchAllGames(new(), cancellationToken: cancel);
@@ -77,7 +104,7 @@ public sealed class CallerAccessTests(RedisFixture redis) : IAsyncLifetime
             await call();
             return true;
         }
-        catch (RpcException e) when (e.StatusCode is StatusCode.PermissionDenied)
+        catch (RpcException e) when (e.StatusCode is StatusCode.PermissionDenied or StatusCode.Unauthenticated)
         {
             return false;
         }

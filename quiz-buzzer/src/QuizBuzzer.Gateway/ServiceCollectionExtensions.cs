@@ -1,6 +1,7 @@
 using Grpc.Net.Client;
 using QuizBuzzer.Certificates;
 using QuizBuzzer.Contracts;
+using QuizBuzzer.Hosting;
 using QuizBuzzer.Mqtt;
 
 namespace QuizBuzzer.Gateway;
@@ -11,11 +12,12 @@ public static class ServiceCollectionExtensions
     /// <summary>Adds this service's certificates and its connection to the broker.</summary>
     public static IServiceCollection AddBroker(this IServiceCollection services)
     {
-        services.AddSingleton(provider => ServiceCertificates.Load(GetRequired(provider, "Certificates:Path")));
+        services.AddCertificates();
         services.AddSingleton<IBrokerConnection>(provider =>
         {
-            var address = new BrokerAddress(GetRequired(provider, "Broker:Host"));
-            var client = new BrokerClient("device-gateway", [BuzzerTopics.AllPresses, BuzzerTopics.AllStatuses]);
+            var address = new BrokerAddress(provider.GetRequiredService<IConfiguration>().GetRequired("Broker:Host"));
+            var client = new BrokerClient(
+                ServiceNames.DeviceGateway, [BuzzerTopics.AllPresses, BuzzerTopics.AllStatuses]);
 
             return ActivatorUtilities.CreateInstance<BrokerConnection>(provider, address, client);
         });
@@ -36,7 +38,9 @@ public static class ServiceCollectionExtensions
                 KeepAlivePingTimeout = TimeSpan.FromSeconds(5),
             };
 
-            return GrpcChannel.ForAddress(GetRequired(provider, "Game:Address"), new() { HttpHandler = handler });
+            var address = provider.GetRequiredService<IConfiguration>().GetRequired("Game:Address");
+
+            return GrpcChannel.ForAddress(address, new() { HttpHandler = handler });
         });
         services.AddSingleton(provider => new PressService.PressServiceClient(provider.GetRequiredService<GrpcChannel>()));
         services.AddSingleton(provider => new UpdateService.UpdateServiceClient(provider.GetRequiredService<GrpcChannel>()));
@@ -53,16 +57,5 @@ public static class ServiceCollectionExtensions
         services.AddHostedService<GatewayWorker>();
 
         return services;
-    }
-
-    private static string GetRequired(IServiceProvider provider, string setting)
-    {
-        var value = provider.GetRequiredService<IConfiguration>()[setting];
-        if (string.IsNullOrEmpty(value))
-        {
-            throw new InvalidOperationException($"Setting '{setting}' is not set.");
-        }
-
-        return value;
     }
 }

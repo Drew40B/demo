@@ -36,8 +36,10 @@ create_ca() {
     echo "Created a new certificate authority."
 }
 
-# Whether a folder already has a certificate from this CA, with its key, that will not expire soon.
+# is_good FOLDER EXTENSIONS: whether it already has a certificate from this CA with these extensions, and its key, that
+# will not expire soon.
 is_good() {
+    [ "$(cat "$1/extensions" 2>/dev/null)" = "$2" ] &&
     [ -s "$1/tls.key" ] && [ -s "$1/tls.crt" ] &&
         openssl verify -CAfile $ca/ca.crt "$1/tls.crt" >/dev/null 2>&1 &&
         openssl x509 -in "$1/tls.crt" -noout -checkend $renew_seconds >/dev/null
@@ -48,7 +50,7 @@ issue() {
     folder=$1 name=$2 owner=$3 days=$4 extensions=$5
     mkdir -p "$folder"
 
-    if is_good "$folder"; then
+    if is_good "$folder" "$extensions"; then
         echo "Kept $name."
     else
         openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$folder/tls.key"
@@ -59,6 +61,7 @@ issue() {
         openssl req -new -key "$folder/tls.key" -subj "/CN=$name" |
             openssl x509 -req -CA $ca/ca.crt -CAkey $ca/ca.key -sha256 -days "$days" \
                 -extfile /tmp/extensions -out "$folder/tls.crt" 2>/dev/null
+        printf '%s\n' "$extensions" > "$folder/extensions"
         echo "Issued $name."
     fi
 
@@ -67,10 +70,10 @@ issue() {
     chown -R "$owner" "$folder"
 }
 
-# issue_service NAME HOST_NAME USER_ID. The host name is the one that clients check.
+# issue_service FOLDER NAME USER_ID HOST_NAMES. The host names are the ones that clients check.
 issue_service() {
-    issue "/certificates/$1" "$1" "$3" $service_days "extendedKeyUsage=serverAuth,clientAuth
-subjectAltName=DNS:$2"
+    issue "/certificates/$1" "$2" "$3" $service_days "extendedKeyUsage=serverAuth,clientAuth
+subjectAltName=$4"
 }
 
 # issue_buzzer FOLDER BUZZER_ID OWNER. It cannot act as a server.
@@ -82,15 +85,26 @@ case "${1:-}" in
     services)
         create_ca
         # User IDs: 1883 is mosquitto, 999 is redis and 1654 is the standard one in .NET images.
-        issue_service mosquitto mqtt.quizbuzzer.internal 1883
-        issue_service redis redis 999
-        issue_service game-service game-service 1654
-        issue_service device-gateway device-gateway 1654
-        issue_service web-app web-app 1654
+        issue_service mosquitto mosquitto 1883 DNS:mqtt.quizbuzzer.internal
+        issue_service redis redis 999 DNS:redis
+        issue_service auth-service auth-service 1654 DNS:auth-service
+        issue_service game-service game-service 1654 DNS:game-service
+        issue_service device-gateway device-gateway 1654 DNS:device-gateway
+        # Browsers on this computer open these two as localhost.
+        issue_service web-app web-app 1654 DNS:web-app,DNS:localhost,IP:127.0.0.1
+        issue_service emulator/emulator emulator 1654 DNS:emulator,DNS:localhost,IP:127.0.0.1
+
+        # The auth service signs login tokens with this key. The game service gets only the public half. It cannot be
+        # used for connections.
+        issue /certificates/auth-service/tokens host-tokens 1654 $service_days "extendedKeyUsage=codeSigning"
+        cp /certificates/auth-service/tokens/tls.crt /certificates/game-service/tokens.crt
+        chown 1654 /certificates/game-service/tokens.crt
+
         for number in $(seq -w 1 "${EMULATED_BUZZERS:-20}"); do
             issue_buzzer "/certificates/emulator/web-$number" "web-$number" 1654
         done
-        chown 1654 /certificates/emulator
+        # Folders that services write to. New ones belong to root.
+        chown 1654 /certificates/emulator /storage/host-account /storage/web-keys
         ;;
     buzzer)
         if ! printf '%s' "${2:-}" | grep -qE '^pico-[0-9]{2,4}$'; then

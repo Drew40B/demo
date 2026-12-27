@@ -1,0 +1,52 @@
+@page "/login"
+@attribute [EnableRateLimiting(LoginRateLimit.Policy)]
+@inject IHostLogin HostLogin
+@inject NavigationManager Navigation
+
+<PageTitle>Host sign in</PageTitle>
+<section class="narrow">
+    <h1>Host sign in</h1>
+    <EditForm Model="Input" FormName="login" OnValidSubmit="SignInAsync">
+        <DataAnnotationsValidator />
+        <label>Username <InputText @bind-Value="Input!.Username" autocomplete="username" autofocus /></label>
+        <label>Password <InputText @bind-Value="Input!.Password" type="password" autocomplete="current-password" /></label>
+        <ValidationSummary />
+        @if (_error is not null)
+        {
+            <p class="error" role="alert">@_error</p>
+        }
+        <button class="primary">Sign in</button>
+    </EditForm>
+</section>
+
+@code {
+    private string? _error;
+
+    // Not interactive, because only an ordinary request can set a cookie.
+    [CascadingParameter]
+    private HttpContext Context { get; set; } = null!;
+
+    [SupplyParameterFromForm]
+    private LoginInput? Input { get; set; }
+
+    protected override void OnInitialized() => Input ??= new();
+
+    private async Task SignInAsync()
+    {
+        _error = await HostLogin.SignInAsync(Context, Input!.Username!, Input.Password!);
+        Input.Password = null;
+        if (_error is null)
+        {
+            Navigation.NavigateTo("/host");
+        }
+    }
+
+    private sealed class LoginInput
+    {
+        [Required, StringLength(100)]
+        public string? Username { get; set; }
+
+        [Required, StringLength(200)]
+        public string? Password { get; set; }
+    }
+}

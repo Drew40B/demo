@@ -1,0 +1,17 @@
+@page "/"
+@rendermode InteractiveServer
+@implements IDisposable
+@inject IGameFeed Feed
+
+<PageTitle>Quiz Buzzer</PageTitle>
+<h1>Games in progress</h1>
+<LiveNotice />
+<GameList Path="/games" Empty="No game is being played right now." />
+
+@code {
+    protected override void OnInitialized() => Feed.Changed += OnChanged;
+
+    public void Dispose() => Feed.Changed -= OnChanged;
+
+    private void OnChanged(GameView? game) => _ = InvokeAsync(StateHasChanged);
+}

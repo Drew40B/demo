@@ -1,0 +1,34 @@
+@inject IGameFeed Feed
+
+@if (Games.Count == 0)
+{
+    <p>@Empty</p>
+}
+else
+{
+    <ul class="games">
+        @foreach (var game in Games)
+        {
+            <li @key="game.GameId">
+                <a href="@Path/@game.GameId">
+                    <strong>@Names(game)</strong>
+                    <span>Question @game.QuestionNumber</span>
+                </a>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    /// <summary>Where each game links to. Its ID is added.</summary>
+    [Parameter, EditorRequired]
+    public string Path { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string Empty { get; set; } = "";
+
+    private List<GameView> Games => [.. Feed.Games.OrderBy(g => g.GameId, StringComparer.Ordinal)];
+
+    private static string Names(GameView game) =>
+        game.Players.Count == 0 ? "No players yet" : string.Join(", ", game.Players.Select(p => p.Name));
+}

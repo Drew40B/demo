@@ -1,0 +1,156 @@
+@page "/host/games/{GameId}"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@inherits GamePage
+@inject IGameHost GameHost
+@inject NavigationManager Navigation
+
+<PageTitle>Host a game</PageTitle>
+<LiveNotice />
+@if (Game is not null)
+{
+    var betweenQuestions = Game.Round is null && !Game.Ended;
+
+    <div class="title">
+        <h1>@(Game.QuestionNumber == 0 ? "New game" : $"Question {Game.QuestionNumber}")</h1>
+        <a href="/games/@GameId" target="_blank">Open scoreboard</a>
+    </div>
+    <RoundStatus Game="Game" />
+    @if (_error is not null)
+    {
+        <p class="error" role="alert">@_error</p>
+    }
+
+    <div class="actions">
+        @if (Game.Round is { } round)
+        {
+            @if (round.Winner is not null)
+            {
+                <button class="right" disabled="@Disabled" @onclick="() => RunAsync(() => GameHost.MarkAnswerAsync(GameId, round.RoundId, true))">Right</button>
+                <button class="wrong" disabled="@Disabled" @onclick="() => RunAsync(() => GameHost.MarkAnswerAsync(GameId, round.RoundId, false))">Wrong</button>
+            }
+            <button disabled="@Disabled" @onclick="() => RunAsync(() => GameHost.SkipQuestionAsync(GameId, round.RoundId))">Skip question</button>
+        }
+        else if (betweenQuestions)
+        {
+            <button class="primary" disabled="@(Disabled || Game.Players.Count == 0)" @onclick="() => RunAsync(() => GameHost.OpenRoundAsync(GameId))">Open buzzers</button>
+        }
+    </div>
+
+    <h2>Players</h2>
+    <table>
+        <thead><tr><th>Name</th><th>Buzzer</th><th>Score</th><th></th></tr></thead>
+        <tbody>
+            @foreach (var player in Game.Players)
+            {
+                <tr @key="player.BuzzerId">
+                    <td>
+                        @player.Name
+                        @if (player.LockedOut && Game.Round is not null)
+                        {
+                            <small>locked out</small>
+                        }
+                    </td>
+                    <td>@player.BuzzerId</td>
+                    <td>@player.Score</td>
+                    <td>
+                        @if (betweenQuestions)
+                        {
+                            <button class="link" disabled="@Disabled" aria-label="Remove @player.Name" @onclick="() => RunAsync(() => GameHost.RemoveBuzzerAsync(GameId, player.BuzzerId))">Remove</button>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    @if (betweenQuestions)
+    {
+        @* Text typed before the page is live would be wiped when it connects. *@
+        <EditForm Model="_newPlayer" OnValidSubmit="AddPlayerAsync" class="add">
+            <DataAnnotationsValidator />
+            <label>Buzzer ID <InputText @bind-Value="_newPlayer.BuzzerId" placeholder="web-01" autocomplete="off" disabled="@(!RendererInfo.IsInteractive)" /></label>
+            <label>Player name <InputText @bind-Value="_newPlayer.Name" autocomplete="off" disabled="@(!RendererInfo.IsInteractive)" /></label>
+            <button disabled="@Disabled">Add player</button>
+            <ValidationSummary />
+        </EditForm>
+    }
+
+    @if (!Game.Ended)
+    {
+        <div class="end">
+            @if (_confirmEnd)
+            {
+                <span>End the game for everyone?</span>
+                <button class="wrong" disabled="@Disabled" @onclick="() => RunAsync(() => GameHost.EndGameAsync(GameId))">Yes, end it</button>
+                <button @onclick="() => _confirmEnd = false">Keep playing</button>
+            }
+            else
+            {
+                <button class="link" disabled="@Disabled" @onclick="() => _confirmEnd = true">End game</button>
+            }
+        </div>
+    }
+}
+else if (!Loading)
+{
+    <h1>This game does not exist</h1>
+    <p><a href="/host">Back to your games</a></p>
+}
+
+@code {
+    private NewPlayer _newPlayer = new();
+    private string? _error;
+    private bool _busy;
+    private bool _confirmEnd;
+
+    // Before the page is live, a click would be lost. While an action runs, a second click would only be refused.
+    private bool Disabled => _busy || !RendererInfo.IsInteractive;
+
+    private async Task AddPlayerAsync()
+    {
+        var added = await RunAsync(() =>
+            GameHost.AssignBuzzerAsync(GameId, _newPlayer.BuzzerId!.Trim(), _newPlayer.Name!.Trim()));
+        if (added)
+        {
+            _newPlayer = new();
+        }
+    }
+
+    // Returns whether it worked. The page itself changes when the update arrives, not here.
+    private async Task<bool> RunAsync(Func<Task> action)
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            await action();
+            return true;
+        }
+        catch (HostActionException e) when (e.MustSignIn)
+        {
+            Navigation.NavigateTo("/login", forceLoad: true);
+            return false;
+        }
+        catch (HostActionException e)
+        {
+            _error = e.Message;
+            return false;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private sealed class NewPlayer
+    {
+        [Required(ErrorMessage = "Enter the buzzer's ID.")]
+        [RegularExpression(@"\s*[a-z]+-[0-9]+\s*", ErrorMessage = "A buzzer ID looks like web-01 or pico-01.")]
+        public string? BuzzerId { get; set; }
+
+        [Required(ErrorMessage = "Enter the player's name.")]
+        [StringLength(30, ErrorMessage = "Use at most 30 characters for the name.")]
+        public string? Name { get; set; }
+    }
+}

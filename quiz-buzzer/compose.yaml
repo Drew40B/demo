@@ -1,4 +1,7 @@
-# Runs the system locally: docker compose up --build
+# Runs the system locally: docker compose up
+#
+# "pull_policy: build" builds an image every time, from the current code. Otherwise Compose would keep using an old image
+# after the code changes. If nothing has changed, it takes only a moment.
 #
 # Each service sees only its own certificate folder, and joins only the networks it needs.
 name: quiz-buzzer
@@ -6,6 +9,7 @@ name: quiz-buzzer
 services:
   # Creates the certificate authority and all certificates, then exits. Nothing else can read the CA's key.
   certificates:
+    pull_policy: build
     build: deploy/certificates
     command: services
     network_mode: none
@@ -16,10 +20,14 @@ services:
       - game-certificates:/certificates/game-service
       - gateway-certificates:/certificates/device-gateway
       - web-certificates:/certificates/web-app
+      - auth-certificates:/certificates/auth-service
       - emulator-certificates:/certificates/emulator
+      - host-account:/storage/host-account
+      - web-keys:/storage/web-keys
 
   # Run by hand to set up a physical buzzer: docker compose run --rm buzzer-certificate pico-01
   buzzer-certificate:
+    pull_policy: build
     build: deploy/certificates
     entrypoint: [issue, buzzer]
     profiles: [tools]
@@ -70,6 +78,7 @@ services:
       start_interval: 1s
 
   game-service:
+    pull_policy: build
     build:
       context: .
       args:
@@ -83,6 +92,7 @@ services:
     environment:
       ConnectionStrings__Redis: redis:6379,ssl=true
       Certificates__Path: /certificates
+      Tokens__CertificateFile: /certificates/tokens.crt
     networks: [storage, services]
     volumes:
       - game-certificates:/certificates:ro
@@ -93,7 +103,79 @@ services:
       start_period: 20s
       start_interval: 1s
 
+  auth-service:
+    pull_policy: build
+    build: &auth-build
+      context: .
+      args:
+        PROJECT: src/QuizBuzzer.Auth
+    depends_on:
+      certificates:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    environment:
+      Certificates__Path: /certificates
+      Host__PasswordFile: /host-account/password-hash
+      # How long a host stays signed in, as hours:minutes:seconds.
+      Tokens__Lifetime: ${HOST_LOGIN_LIFETIME:-04:00:00}
+      Tokens__SigningPath: /certificates/tokens
+    networks: [services]
+    volumes:
+      - auth-certificates:/certificates:ro
+      - host-account:/host-account:ro
+    healthcheck:
+      test: wget -q -O /dev/null --no-check-certificate https://localhost:5001/health
+      interval: 10s
+      start_period: 20s
+      start_interval: 1s
+
+  # Run by hand, before the first login: docker compose run --rm set-host-password
+  set-host-password:
+    pull_policy: build
+    build: *auth-build
+    command: set-password
+    depends_on:
+      certificates:
+        condition: service_completed_successfully
+    profiles: [tools]
+    network_mode: none
+    environment:
+      Host__PasswordFile: /host-account/password-hash
+    volumes:
+      - host-account:/host-account
+
+  # Host controls and the public scoreboard: https://localhost:8442
+  web-app:
+    pull_policy: build
+    build:
+      context: .
+      args:
+        PROJECT: src/QuizBuzzer.Web
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      game-service:
+        condition: service_healthy
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8442}:5001"
+    environment:
+      Auth__Address: https://auth-service:5001
+      Certificates__Path: /certificates
+      Game__Address: https://game-service:5001
+      Keys__Path: /keys
+    networks: [services, web]
+    volumes:
+      - web-certificates:/certificates:ro
+      - web-keys:/keys
+    healthcheck:
+      test: wget -q -O /dev/null --no-check-certificate https://localhost:5001/health
+      interval: 10s
+      start_period: 20s
+      start_interval: 1s
+
   device-gateway:
+    pull_policy: build
     build:
       context: .
       args:
@@ -112,8 +194,9 @@ services:
     volumes:
       - gateway-certificates:/certificates:ro
 
-  # For now, only buzzers that press by themselves whenever they are open.
+  # Buzzers that press by themselves whenever they are open, and a page with buzzers to press: https://localhost:8443
   emulator:
+    pull_policy: build
     build:
       context: .
       args:
@@ -125,24 +208,50 @@ services:
     environment:
       Emulator__BrokerHost: mqtt.quizbuzzer.internal
       Emulator__CertificatesPath: /certificates
+      Emulator__ManualBuzzers: web-04,web-05,web-06
       Emulator__ScriptedBuzzers: web-01,web-02,web-03
+      Certificates__Path: /certificates/emulator
+    # Only from this computer, because the page does not limit who can press which buzzer yet.
+    ports:
+      - "127.0.0.1:${EMULATOR_PORT:-8443}:5001"
     networks: [mqtt]
     volumes:
       - emulator-certificates:/certificates:ro
+    healthcheck:
+      test: wget -q -O /dev/null --no-check-certificate https://localhost:5001/health
+      interval: 10s
+      start_period: 20s
+      start_interval: 1s
 
   # Plays full games as the host and two more buzzers. Run by tests/compose/check.sh.
   system-tests:
+    pull_policy: build
     build:
       context: .
       args:
         PROJECT: tests/QuizBuzzer.System.Tests
     profiles: [tools]
     environment:
+      Auth__Address: https://auth-service:5001
       Game__Address: https://game-service:5001
+      HOST_PASSWORD:
     networks: [mqtt, services]
     volumes:
       - web-certificates:/certificates/web-app:ro
       - emulator-certificates:/certificates/emulator:ro
+
+  # Runs a game in a real browser. Also run by tests/compose/check.sh.
+  browser-tests:
+    pull_policy: build
+    build: tests/compose
+    command: python3 /tests/browser_test.py
+    profiles: [tools]
+    init: true
+    environment:
+      HOST_PASSWORD:
+    networks: [mqtt, web]
+    volumes:
+      - ./tests/compose:/tests:ro
 
 networks:
   # Buzzers, the emulator and the gateway.
@@ -150,6 +259,8 @@ networks:
   # Only the game service talks to Redis.
   storage:
     internal: true
+  # Browsers to the web app.
+  web:
   # Calls between services.
   services:
     internal: true
@@ -161,6 +272,9 @@ volumes:
   game-certificates:
   gateway-certificates:
   web-certificates:
+  auth-certificates:
   emulator-certificates:
+  host-account:
+  web-keys:
   mosquitto-data:
   redis-data:

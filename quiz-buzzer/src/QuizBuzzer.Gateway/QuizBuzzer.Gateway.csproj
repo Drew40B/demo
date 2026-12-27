@@ -4,6 +4,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../QuizBuzzer.Contracts/QuizBuzzer.Contracts.csproj" />
+    <ProjectReference Include="../QuizBuzzer.Hosting/QuizBuzzer.Hosting.csproj" />
     <ProjectReference Include="../QuizBuzzer.Mqtt/QuizBuzzer.Mqtt.csproj" />
   </ItemGroup>
 </Project>

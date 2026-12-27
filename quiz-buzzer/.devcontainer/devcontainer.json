@@ -14,6 +14,12 @@
     // misread on folders shared from the host (seen with Rancher Desktop).
     "ArtifactsPath": "/home/vscode/artifacts/quiz-buzzer"
   },
+  // Lets the browser on your computer open the web pages.
+  "forwardPorts": [8442, 8443],
+  "portsAttributes": {
+    "8442": { "label": "Host controls and scoreboards", "protocol": "https" },
+    "8443": { "label": "Buzzers to press", "protocol": "https" }
+  },
   "postCreateCommand": "dotnet restore",
   "customizations": {
     "vscode": {

@@ -1,0 +1,20 @@
+@inherits LayoutComponentBase
+
+<header class="top">
+    <a class="brand" href="/">Quiz Buzzer</a>
+    <nav>
+        <AuthorizeView>
+            <Authorized>
+                <a href="/host">Host</a>
+                <form method="post" action="/logout">
+                    <AntiforgeryToken />
+                    <button class="link">Sign out</button>
+                </form>
+            </Authorized>
+            <NotAuthorized>
+                <a href="/login">Host sign in</a>
+            </NotAuthorized>
+        </AuthorizeView>
+    </nav>
+</header>
+<main>@Body</main>

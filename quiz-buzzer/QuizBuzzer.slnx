@@ -1,13 +1,17 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/QuizBuzzer.Auth/QuizBuzzer.Auth.csproj" />
     <Project Path="src/QuizBuzzer.Certificates/QuizBuzzer.Certificates.csproj" />
     <Project Path="src/QuizBuzzer.Contracts/QuizBuzzer.Contracts.csproj" />
     <Project Path="src/QuizBuzzer.Emulator/QuizBuzzer.Emulator.csproj" />
     <Project Path="src/QuizBuzzer.Game/QuizBuzzer.Game.csproj" />
     <Project Path="src/QuizBuzzer.Gateway/QuizBuzzer.Gateway.csproj" />
+    <Project Path="src/QuizBuzzer.Hosting/QuizBuzzer.Hosting.csproj" />
     <Project Path="src/QuizBuzzer.Mqtt/QuizBuzzer.Mqtt.csproj" />
+    <Project Path="src/QuizBuzzer.Web/QuizBuzzer.Web.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/QuizBuzzer.Auth.Tests/QuizBuzzer.Auth.Tests.csproj" />
     <Project Path="tests/QuizBuzzer.Gateway.Tests/QuizBuzzer.Gateway.Tests.csproj" />
     <Project Path="tests/QuizBuzzer.System.Tests/QuizBuzzer.System.Tests.csproj" />
     <Project Path="tests/QuizBuzzer.Game.Tests/QuizBuzzer.Game.Tests.csproj" />

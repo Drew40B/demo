@@ -1,0 +1,45 @@
+@page "/host"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@implements IDisposable
+@inject IGameFeed Feed
+@inject IGameHost GameHost
+@inject NavigationManager Navigation
+
+<PageTitle>Host</PageTitle>
+<h1>Your games</h1>
+<LiveNotice />
+@if (_error is not null)
+{
+    <p class="error" role="alert">@_error</p>
+}
+<GameList Path="/host/games" Empty="No games yet. Create one to start." />
+@* Before the page is live, a click would be lost. *@
+<button class="primary" disabled="@(!RendererInfo.IsInteractive)" @onclick="CreateAsync">New game</button>
+
+@code {
+    private string? _error;
+
+    protected override void OnInitialized() => Feed.Changed += OnChanged;
+
+    public void Dispose() => Feed.Changed -= OnChanged;
+
+    private void OnChanged(GameView? game) => _ = InvokeAsync(StateHasChanged);
+
+    private async Task CreateAsync()
+    {
+        try
+        {
+            var game = await GameHost.CreateGameAsync();
+            Navigation.NavigateTo($"/host/games/{game.GameId}");
+        }
+        catch (HostActionException e) when (e.MustSignIn)
+        {
+            Navigation.NavigateTo("/login", forceLoad: true);
+        }
+        catch (HostActionException e)
+        {
+            _error = e.Message;
+        }
+    }
+}

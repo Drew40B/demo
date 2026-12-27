@@ -8,8 +8,7 @@ public sealed class ScriptedPlayers(IEmulatedBuzzerFactory factory, IOptions<Emu
 {
     protected override Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var ids = settings.Value.ScriptedBuzzers.Split(
-            ',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var ids = EmulatorSettings.ParseIds(settings.Value.ScriptedBuzzers);
 
         return Task.WhenAll(ids.Select(id => PlayAsync(id, stoppingToken)));
     }

@@ -1,0 +1,11 @@
+@page "/"
+@inject IManualBuzzers Buzzers
+
+<PageTitle>Pick a buzzer</PageTitle>
+<main>
+    <h1>Pick a buzzer</h1>
+    @foreach (var id in Buzzers.Ids)
+    {
+        <a class="choice" href="/buzzers/@id">@id</a>
+    }
+</main>

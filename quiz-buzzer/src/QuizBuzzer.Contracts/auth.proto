@@ -1,0 +1,26 @@
+// The auth service's API. Only the web app calls it.
+
+syntax = "proto3";
+
+package quizbuzzer.auth.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "QuizBuzzer.Contracts";
+
+service AuthService {
+  // Checks a host's password. Fails with UNAUTHENTICATED if the username or password is wrong, without saying which.
+  rpc Login(LoginRequest) returns (LoginResponse);
+}
+
+message LoginRequest {
+  string username = 1;
+  string password = 2;
+}
+
+message LoginResponse {
+  // A signed token (JWT). Send it to the game service with each host action, as "authorization: Bearer <token>".
+  string token = 1;
+  // The token stops working at this time.
+  google.protobuf.Timestamp expires_at = 2;
+}

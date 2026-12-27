@@ -1,0 +1,26 @@
+@* What is happening in a game right now, in one line. *@
+
+<div class="status @Style" role="status">@Text</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public GameView Game { get; set; } = null!;
+
+    private PlayerView? Winner => Game.Players.FirstOrDefault(p => p.BuzzerId == Game.Round?.Winner?.BuzzerId);
+
+    private string Style => Game switch
+    {
+        { Round.Winner: not null } => "won",
+        { Round: not null } => "open",
+        _ => "idle",
+    };
+
+    private string Text => Game switch
+    {
+        { Ended: true } => "Final scores",
+        { Round.Winner: not null } => $"{Winner?.Name} buzzed first!",
+        { Round: not null } => "Buzzers are open",
+        { QuestionNumber: 0 } => "Waiting for the first question",
+        _ => "Waiting for the next question",
+    };
+}

@@ -1,0 +1,6 @@
+@inject IGameFeed Feed
+
+@if (!Feed.IsLive)
+{
+    <p class="notice" role="status">Reconnecting to the game. This page may be out of date.</p>
+}
