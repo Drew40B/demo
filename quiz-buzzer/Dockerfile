@@ -11,7 +11,7 @@ ARG PROJECT
 RUN --mount=type=cache,target=/root/.nuget/packages \
     dotnet publish $PROJECT --no-restore --configuration Release --output /app
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-alpine3.24
+FROM mcr.microsoft.com/dotnet/aspnet:11.0.1-alpine3.24
 ARG PROJECT
 WORKDIR /app
 COPY --from=build /app .
