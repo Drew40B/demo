@@ -18,7 +18,7 @@ public interface IPressForwarder
 /// <summary>Sends several presses at once, so that a slow one does not hold up the others.</summary>
 /// <remarks>
 /// The reply is only logged. Buzzers learn the result from their next state, which also reaches the losers. A press
-/// that fails is not tried again: the round is still open, so the player can press again.
+/// that fails is not tried again: if it was not recorded, the round is still open and the player can press again.
 /// </remarks>
 public sealed partial class PressForwarder(PressService.PressServiceClient game, ILogger<PressForwarder> logger)
     : IPressForwarder

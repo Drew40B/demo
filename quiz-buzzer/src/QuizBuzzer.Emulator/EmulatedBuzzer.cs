@@ -5,7 +5,7 @@ using QuizBuzzer.Mqtt;
 
 namespace QuizBuzzer.Emulator;
 
-/// <summary>A buzzer in software. It behaves exactly like a physical one.</summary>
+/// <summary>A buzzer in software. It connects to the broker as a physical one does.</summary>
 public interface IEmulatedBuzzer : IAsyncDisposable
 {
     string Id { get; }

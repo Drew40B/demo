@@ -47,8 +47,9 @@ public interface IGameActions
 /// <list type="bullet">
 /// <item>A host action loads the game, applies a rule from <see cref="GameState"/> and saves the result,
 /// starting again if the game changed in the meantime. See <see cref="IGameStore.UpdateAsync"/>.</item>
-/// <item>A press is decided by a script inside Redis, because many can arrive at the same moment
-/// and only one may win. See <see cref="IWinnerSelector"/>.</item>
+/// <item>A press is decided by a script inside Redis, which checks and claims the round in one step. Many can
+/// arrive at the same moment, and on the other path they would keep colliding and starting again.
+/// See <see cref="IWinnerSelector"/>.</item>
 /// </list>
 /// The class is partial because the bodies of the Log methods are generated during the build,
 /// from their <see cref="LoggerMessageAttribute"/>.

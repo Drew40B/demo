@@ -1,14 +1,24 @@
 # Quiz Buzzer
 
-A live quiz game with physical and emulated buzzers. See [DESIGN.md](DESIGN.md) for how it works and the development phases.
+A demo application that shows multi-service design, with an emphasis on security and concurrency, through a multiplayer quiz buzzer game. Every service and buzzer proves its identity with its own certificate, and when several players buzz at once, exactly one wins.
+
+![A player's buzzer lit up, the host's controls and the scoreboard, all showing that Maya buzzed first](docs/screenshot.png)
+
+The buzzers are web pages for now. Physical ones, built with a Raspberry Pi Pico 2 W, are planned. [DESIGN.md](DESIGN.md) explains how it works and what comes next.
+
+**Purposely out of scope:** high availability and automated recovery. Leaving them out keeps the demo simple. Game state is saved in Redis, so a restarted service can continue a game, but no automated test covers this.
 
 ## Run it
 
+You need [Docker](https://docs.docker.com/get-started/get-docker/) with Docker Compose, and Git. .NET is needed only to [run the tests](#test-it).
+
 ```sh
+git clone https://github.com/Drew40B/demo.git
+cd demo/quiz-buzzer
 docker compose up
 ```
 
-The first start creates the certificates. Then open these pages:
+The first start takes a few minutes, because it downloads and builds everything and creates the certificates. Then open these pages:
 
 | Page | Address |
 |---|---|
@@ -19,8 +29,6 @@ The first start creates the certificates. Then open these pages:
 **Default login:** the username and password above are only there to keep the demo simple. A real deployment would create its own when it is deployed. To choose your own password, run `docker compose run --rm set-host-password`. It works at once and replaces the default.
 
 In the dev container, VS Code forwards these ports to your computer. If a page doesn't load, open the "Ports" tab next to the terminal, and add 8442 and 8443 if they are missing. If the "Forwarded Address" shows a different port, use that one, with `https://`.
-
-The buzzers `web-01`, `web-02` and `web-03` press by themselves. Add any of these IDs to a game as players.
 
 **Browser warning:** the certificates come from this project's own certificate authority (CA), which browsers do not know. For these pages on `localhost`, it is fine to choose "Advanced" and continue.
 
@@ -42,7 +50,29 @@ Then restart the browser.
 
 </details>
 
-**Settings:** these can be set in the environment or in a `.env` file, which git ignores.
+## Play a game
+
+You can play every part yourself, with the pages side by side.
+
+1. **Host:** sign in and choose "New game".
+2. **Host:** add at least one player, by buzzer ID and name. For example, `web-04` is Maya. Add `web-01` as well for an opponent that presses by itself.
+3. **Player:** open the buzzers page and choose `web-04`.
+4. **Host:** read a question aloud, then choose "Open buzzers".
+5. **Player:** press "Buzz". If you are first, your light comes on.
+6. **Host:** choose "Right" for a point, or "Wrong" to lock that player out and let the others try.
+7. **Host:** open the buzzers again for the next question, or end the game.
+
+| Buzzers | What they do |
+|---|---|
+| `web-01`, `web-02`, `web-03` | Press by themselves at a random moment |
+| `web-04`, `web-05`, `web-06` | Wait for you to press them |
+| Others, such as `web-07` | Can be added, but nothing is connected to press them |
+
+**One computer only, for now:** the buzzer pages open only on the computer that runs the app. Players will be able to join from their own devices in [phase 8](DESIGN.md#10-development-phases).
+
+## Settings
+
+These can be set in the environment or in a `.env` file, which git ignores.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -58,15 +88,27 @@ To connect a Pico 2 W, see [firmware/README.md](firmware/README.md).
 
 ## Test it
 
-- `dotnet test` runs the unit and API tests. It needs Docker, for Redis.
-- `scripts/check.sh` starts a separate copy of the system, checks its encryption and permissions, plays full games with emulated buzzers, and runs a game in a real browser. `dotnet test` skips those games.
+- `dotnet test` runs the unit and API tests. It needs the .NET 10 SDK, and Docker for Redis.
+- `scripts/check.sh` starts a separate copy of the system, checks its encryption and permissions, plays full games with emulated buzzers, and runs a game in a real browser. `dotnet test` skips those games. If a check fails, the logs and screenshots are in `TestResults/check`.
+
+The dev container has everything needed for both. Both also run on every pull request, and must pass before it can be merged.
 
 ## Code style
 
 For C# code:
 
-- **Interfaces:** every service class has an interface, declared at the top of the file that implements it. For example, `GameStore.cs` contains `IGameStore`, then `GameStore`. Data and rules types don't need one.
-- **Dependency injection:** services are registered and injected by interface.
+- **Interfaces:** every service class that others depend on has an interface, declared at the top of the file that implements it. For example, `GameStore.cs` contains `IGameStore`, then `GameStore`. This is a traditional C# style that many organizations still follow. I also value keeping things simple (KISS), so I'm equally happy on a team that adds interfaces only where they're needed.
+- **Dependency injection:** the project's own services are registered and injected by interface. Generated gRPC clients and the certificates are the exceptions.
 - **`Program.cs`:** kept short. Services are registered in extension methods, such as `AddGame()`.
 - **Comments:** explain how the code works and why, not what a line already says. Describe what a method does on the interface, and how it does it in the class.
 - **Warnings:** treated as errors, so the build must have none.
+
+## How I built this
+
+I was the architect and led the project. AI worked to my instructions. It offered feedback and suggestions, but I stayed in control and steered it towards what I wanted.
+
+**Planning came first.** By the time coding started, the AI and I both understood what needed to be developed. There were minor corrections along the way, but never a "that's wrong, start over".
+
+**Review.** I had 11 AI reviewers examine the project, each with a different persona, then decided what to fix, what to leave and what to cut. For example, I took recovery out of scope to keep the demo simple, and kept an interface for each service although three reviewers questioned it.
+
+**What I would do differently.** Go a little deeper into the database and messaging schemas during planning.

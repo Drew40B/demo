@@ -1,6 +1,7 @@
 # Opens pull requests for new versions once a month, with one for each kind of dependency. The checks run on them as
-# usual. These versions are not covered and are updated by hand: the test images in scripts/check.sh, Redis in
-# RedisFixture.cs, and gitleaks in secret-scan.yml.
+# usual. These versions are not covered and are updated by hand: the test images and umqtt.simple in
+# scripts/check.sh, Redis in RedisFixture.cs, gitleaks in secret-scan.yml, the .NET SDK in global.json, and the dev
+# container.
 version: 2
 updates:
   - package-ecosystem: github-actions

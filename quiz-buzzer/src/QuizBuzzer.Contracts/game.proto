@@ -4,6 +4,8 @@
 // presses, and only a host controls games.
 //
 // Errors:
+//   PERMISSION_DENIED    The caller has no valid certificate, may not use this operation, or no host is signed in.
+//   UNAUTHENTICATED      The same, for a host action with neither a valid certificate nor a signed-in host.
 //   INVALID_ARGUMENT     A required value is missing.
 //   NOT_FOUND            The game does not exist or has expired.
 //   FAILED_PRECONDITION  The rules do not allow the action now.
@@ -51,7 +53,7 @@ message SubmitPressRequest {
   string buzzer_id = 1;
   // The round the buzzer was told is open.
   string round_id = 2;
-  // Measured by the buzzer from when it learned that the round was open. Recorded, but not used to pick a winner.
+  // Measured by the buzzer from when it learned that the round was open. Logged, and stored for the winner, but not used to pick one.
   uint32 reaction_ms = 3;
 }
 
@@ -173,7 +175,7 @@ message PlayerView {
   string buzzer_id = 1;
   string name = 2;
   int32 score = 3;
-  // Whether the player has answered the current question wrongly.
+  // Whether the player has answered the current question wrongly. Between questions, it refers to the latest one.
   bool locked_out = 4;
   // Whether a press from this player would be accepted now.
   bool open = 5;

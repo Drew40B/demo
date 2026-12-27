@@ -22,7 +22,7 @@ public sealed record GameKeys(string GameId)
     /// <summary>Hash of buzzer ID to score.</summary>
     public RedisKey Scores => $"game:{GameId}:scores";
 
-    /// <summary>Set of buzzer IDs locked out of the current question.</summary>
+    /// <summary>Set of buzzer IDs locked out of the current question. Cleared when the next one opens.</summary>
     public RedisKey Lockouts => $"game:{GameId}:lockouts";
 
     /// <summary>The ID of the game a buzzer is assigned to.</summary>

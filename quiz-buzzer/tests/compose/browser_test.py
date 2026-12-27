@@ -20,7 +20,7 @@ def screenshot(page, name):
 
 
 def open_page(browser, url, **options):
-    # The browser does not know our certificate authority. The .NET tests check the certificates.
+    # The browser does not know our certificate authority. check.sh checks the web app's certificate separately.
     page = browser.new_context(ignore_https_errors=True, **options).new_page()
     pages.append(page)
     page.set_default_timeout(10_000)

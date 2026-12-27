@@ -3,11 +3,13 @@
 # "pull_policy: build" builds an image every time, from the current code. Otherwise Compose would keep using an old image
 # after the code changes. If nothing has changed, it takes only a moment.
 #
-# Each service sees only its own certificate folder, and joins only the networks it needs.
+# Each running service sees only its own certificate folder, and joins only the networks it needs.
+# The exception is system-tests, which borrows the certificates of two services.
 name: quiz-buzzer
 
 services:
-  # Creates the certificate authority and all certificates, then exits. Nothing else can read the CA's key.
+  # Creates the certificate authority and all certificates, then exits. Only this and
+  # buzzer-certificate can read the CA's key.
   certificates:
     pull_policy: build
     build: deploy/certificates
