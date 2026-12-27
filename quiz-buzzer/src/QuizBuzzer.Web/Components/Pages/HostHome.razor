@@ -1,9 +1,7 @@
 @page "/host"
 @rendermode InteractiveServer
 @attribute [Authorize]
-@implements IDisposable
-@inject IGameFeed Feed
-@inject IGameHost GameHost
+@inject IHostActions Actions
 @inject NavigationManager Navigation
 
 <PageTitle>Host</PageTitle>
@@ -20,17 +18,11 @@
 @code {
     private string? _error;
 
-    protected override void OnInitialized() => Feed.Changed += OnChanged;
-
-    public void Dispose() => Feed.Changed -= OnChanged;
-
-    private void OnChanged(GameView? game) => _ = InvokeAsync(StateHasChanged);
-
     private async Task CreateAsync()
     {
         try
         {
-            var game = await GameHost.CreateGameAsync();
+            var game = await Actions.CreateGameAsync();
             Navigation.NavigateTo($"/host/games/{game.GameId}");
         }
         catch (HostActionException e) when (e.MustSignIn)

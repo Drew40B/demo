@@ -29,6 +29,19 @@ public static class Messages
         _ => throw new ArgumentOutOfRangeException(nameof(result), result, null),
     };
 
+    public static Refusal ToRefusal(this GameRuleViolation violation) => violation switch
+    {
+        GameRuleViolation.GameNotFound => Refusal.GameNotFound,
+        GameRuleViolation.GameEnded => Refusal.GameEnded,
+        GameRuleViolation.QuestionInProgress => Refusal.QuestionInProgress,
+        GameRuleViolation.NoPlayers => Refusal.NoPlayers,
+        GameRuleViolation.BuzzerAlreadyAssigned => Refusal.BuzzerAlreadyAssigned,
+        GameRuleViolation.BuzzerNotAssigned => Refusal.BuzzerNotAssigned,
+        GameRuleViolation.RoundNotCurrent => Refusal.RoundNotCurrent,
+        GameRuleViolation.RoundNotClaimed => Refusal.RoundNotClaimed,
+        _ => throw new ArgumentOutOfRangeException(nameof(violation), violation, null),
+    };
+
     /// <summary>Returns a value from a request, or refuses the request if the value is missing.</summary>
     /// <remarks>In gRPC, a text field that was not set arrives as an empty string.</remarks>
     public static string Require(string value, string field) =>

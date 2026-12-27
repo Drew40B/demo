@@ -69,8 +69,9 @@ small { color: var(--quiet); margin-left: 0.5rem; }
 .scores span { overflow-wrap: anywhere; }
 .scores strong { font-variant-numeric: tabular-nums; }
 .scores .won { background: var(--glow); color: #1b1f2e; border-radius: 0.5rem; }
-.scores .out { color: var(--quiet); text-decoration: line-through; }
-.scores .out strong { text-decoration: none; }
+.scores .out { color: var(--quiet); }
+/* Only the name. The score still counts. */
+.scores .out span { text-decoration: line-through; }
 
 .games { list-style: none; padding: 0; }
 .games a {

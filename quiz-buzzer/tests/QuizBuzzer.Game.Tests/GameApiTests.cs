@@ -185,15 +185,24 @@ public sealed class GameApiTests : IAsyncLifetime
 
         // The host clicked twice.
         await AssertRefusedAsync(
-            StatusCode.FailedPrecondition, GameRuleViolation.RoundNotCurrent, () => MarkAsync(id, round, Verdict.Right));
+            StatusCode.FailedPrecondition, Refusal.RoundNotCurrent, () => MarkAsync(id, round, Verdict.Right));
         await AssertRefusedAsync(
-            StatusCode.NotFound, GameRuleViolation.GameNotFound, () => OpenRoundAsync("missing"));
+            StatusCode.NotFound, Refusal.GameNotFound, () => OpenRoundAsync("missing"));
         await AssertRefusedAsync(
-            StatusCode.NotFound, GameRuleViolation.GameNotFound, async () =>
+            StatusCode.NotFound, Refusal.GameNotFound, async () =>
             {
                 using var watch = WatchGame(_first, "missing");
                 await NextAsync(watch);
             });
+    }
+
+    [Fact]
+    public void Every_rule_has_its_own_refusal()
+    {
+        var refusals = Enum.GetValues<GameRuleViolation>().Select(violation => violation.ToRefusal()).ToList();
+
+        Assert.Distinct(refusals);
+        Assert.DoesNotContain(Refusal.Unspecified, refusals);
     }
 
     [Fact]
@@ -268,11 +277,11 @@ public sealed class GameApiTests : IAsyncLifetime
         }
     }
 
-    private static async Task AssertRefusedAsync(StatusCode status, GameRuleViolation? violation, Func<Task> action)
+    private static async Task AssertRefusedAsync(StatusCode status, Refusal? refusal, Func<Task> action)
     {
         var error = await Assert.ThrowsAsync<RpcException>(action);
 
         Assert.Equal(status, error.StatusCode);
-        Assert.Equal(violation?.ToString(), error.Trailers.GetValue(ErrorInterceptor.ViolationTrailer));
+        Assert.Equal(refusal?.ToString(), error.Trailers.GetValue(GameErrors.RefusalTrailer));
     }
 }

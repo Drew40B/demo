@@ -30,7 +30,7 @@ public static class ServiceCollectionExtensions
         // Runs the same object in the background. AddHostedService<GameFeed>() would create a second one.
         services.AddHostedService(provider => (GameFeed)provider.GetRequiredService<IGameFeed>());
         // One for each open page, because each acts for the host who is signed in there.
-        services.AddScoped<IGameHost, GameHost>();
+        services.AddScoped<IHostActions, HostActions>();
 
         return services;
     }

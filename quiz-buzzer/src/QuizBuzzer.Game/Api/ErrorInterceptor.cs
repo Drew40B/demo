@@ -1,5 +1,6 @@
 using Grpc.Core;
 using Grpc.Core.Interceptors;
+using QuizBuzzer.Contracts;
 using QuizBuzzer.Game.Rules;
 using StackExchange.Redis;
 
@@ -11,9 +12,6 @@ namespace QuizBuzzer.Game.Api;
 /// </remarks>
 public sealed partial class ErrorInterceptor(ILogger<ErrorInterceptor> logger) : Interceptor
 {
-    /// <summary>The trailer that holds the name of a <see cref="GameRuleViolation"/>.</summary>
-    public const string ViolationTrailer = "game-rule-violation";
-
     public override async Task<TResponse> UnaryServerHandler<TRequest, TResponse>(
         TRequest request, ServerCallContext context, UnaryServerMethod<TRequest, TResponse> continuation)
     {
@@ -51,7 +49,7 @@ public sealed partial class ErrorInterceptor(ILogger<ErrorInterceptor> logger) :
             new Status(
                 e.Violation == GameRuleViolation.GameNotFound ? StatusCode.NotFound : StatusCode.FailedPrecondition,
                 e.Message),
-            new Metadata { { ViolationTrailer, e.Violation.ToString() } }),
+            new Metadata { { GameErrors.RefusalTrailer, e.Violation.ToRefusal().ToString() } }),
         // Redis timeouts have their own type, which is not a RedisException.
         RedisConnectionException or RedisTimeoutException =>
             new RpcException(new Status(StatusCode.Unavailable, "Game storage cannot be reached.")),
