@@ -110,6 +110,14 @@ check_game() {
         with services web-certificates "${curl[@]}"
 }
 
+check_authority() {
+    # Trusts what trust-ca.sh would, and nothing else.
+    docker run --rm --network "${project}_web" --entrypoint sh curlimages/curl:latest -c \
+        'curl -sfk https://web-app:5001/ca.crt -o /tmp/ca.crt && curl -sf --cacert /tmp/ca.crt https://web-app:5001/health' \
+        >/dev/null || fail "the web app's authority"
+    pass "a browser that trusts the CA offered by the web app accepts its certificate"
+}
+
 check_login_limit() {
     # The first ten are refused for having no form token, and the rest by the limit.
     local codes
@@ -149,7 +157,7 @@ pass "the broker, Redis, and the game, auth and web services start"
 
 # The checks do not affect each other, so run them together.
 jobs=()
-for check in check_topics check_broker check_redis check_game check_firmware; do
+for check in check_topics check_broker check_redis check_game check_authority check_firmware; do
     (trap - EXIT; $check) &
     jobs+=($!)
 done

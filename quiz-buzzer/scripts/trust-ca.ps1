@@ -1,7 +1,6 @@
 # Optional: removes the browser warning, by trusting this project's certificate authority (CA). For Windows.
 #
-#   powershell -ExecutionPolicy Bypass -File scripts\trust-ca.ps1           Trust it. Needs
-#                                             quiz-buzzer-ca.crt in the quiz-buzzer folder, see the README.
+#   powershell -ExecutionPolicy Bypass -File scripts\trust-ca.ps1           Trust it. The app must be running.
 #   powershell -ExecutionPolicy Bypass -File scripts\trust-ca.ps1 -Remove   Stop trusting it.
 #
 # Run this on the computer that has the browser, not in the dev container. It changes only your own user's settings.
@@ -10,14 +9,23 @@ param([switch]$Remove)
 $ErrorActionPreference = 'Stop'
 
 $subject = 'CN=Quiz Buzzer CA'
-$file = Join-Path (Split-Path $PSScriptRoot) 'quiz-buzzer-ca.crt'
 $store = 'Cert:\CurrentUser\Root'
+$port = if ($env:WEB_PORT) { $env:WEB_PORT } else { 8442 }
+$site = "https://localhost:$port"
+$file = Join-Path ([IO.Path]::GetTempPath()) 'quiz-buzzer-ca.crt'
 
 if (-not $Remove) {
-    if (-not (Test-Path $file) -or
-        [Security.Cryptography.X509Certificates.X509Certificate2]::new($file).Subject -ne $subject) {
-        Write-Error ("$file is missing, or is not this project's CA. Start the system, then save it with this " +
-            "command: docker compose cp web-app:/certificates/ca.crt quiz-buzzer-ca.crt")
+    # Gets the CA from the running app. curl.exe is part of Windows.
+    curl.exe -sfk "$site/ca.crt" -o $file
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "The app is not running at $site. Start it, wait until that page opens, then try again:"
+        Write-Host '  docker compose up'
+        Write-Host 'If you use the dev container, start it there. If the port is different, set WEB_PORT.'
+        exit 1
+    }
+    if ([Security.Cryptography.X509Certificates.X509Certificate2]::new($file).Subject -ne $subject) {
+        Write-Host "Something else is running at $site, so nothing was changed."
+        exit 1
     }
 }
 
@@ -25,11 +33,11 @@ if (-not $Remove) {
 Get-ChildItem $store | Where-Object Subject -eq $subject | Remove-Item
 
 if ($Remove) {
-    Write-Host 'Your browsers no longer trust the Quiz Buzzer CA.'
+    Write-Host 'Done. Your browsers no longer trust the Quiz Buzzer CA. Restart them to see the change.'
 }
 else {
     # Windows asks you to confirm.
     Import-Certificate -FilePath $file -CertStoreLocation $store | Out-Null
-    Write-Host 'Your browsers now trust the Quiz Buzzer CA.'
+    Remove-Item $file
+    Write-Host "Done. Restart your browser, then open $site"
 }
-Write-Host 'Restart the browser to see the change.'

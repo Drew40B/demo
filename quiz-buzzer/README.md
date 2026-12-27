@@ -29,20 +29,14 @@ The buzzers `web-01`, `web-02` and `web-03` press by themselves. Add any of thes
 
 **Be careful:** your browser would then believe any website that this CA vouches for, and its private key is stored unencrypted in a Docker volume. Remove it when you have finished.
 
-1. Start the system. Then save the CA's certificate in this folder. If you use the dev container, do this there:
+With the app running, open a terminal on your own computer, **not in the dev container**, and run this in the `quiz-buzzer` folder:
 
-   ```sh
-   docker compose cp web-app:/certificates/ca.crt quiz-buzzer-ca.crt
-   ```
+| System | Trust it | Stop trusting it |
+|---|---|---|
+| macOS, Linux | `scripts/trust-ca.sh` | `scripts/trust-ca.sh --remove` |
+| Windows | `powershell -ExecutionPolicy Bypass -File scripts\trust-ca.ps1` | The same, followed by `-Remove` |
 
-2. In a terminal on your own computer, **not in the dev container**, run this in the same folder:
-
-   | System | Trust it | Stop trusting it |
-   |---|---|---|
-   | macOS, Linux | `scripts/trust-ca.sh` | `scripts/trust-ca.sh --remove` |
-   | Windows | `powershell -ExecutionPolicy Bypass -File scripts\trust-ca.ps1` | The same, followed by `-Remove` |
-
-3. Restart the browser.
+Then restart the browser.
 
 `docker compose down --volumes` deletes the CA, and the next start creates a new one. Run the script again to trust that one instead.
 
