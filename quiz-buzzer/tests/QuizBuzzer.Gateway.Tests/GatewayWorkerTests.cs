@@ -30,6 +30,9 @@ public sealed class GatewayWorkerTests : IAsyncLifetime
     {
         _timeout.CancelAfter(TimeSpan.FromSeconds(10));
         await _gateway.StartAsync(_timeout.Token);
+
+        // The gateway starts in the background, and would miss anything sent before it listens.
+        await _broker.Listening.WaitAsync(_timeout.Token);
     }
 
     public async ValueTask DisposeAsync()
@@ -81,7 +84,11 @@ public sealed class GatewayWorkerTests : IAsyncLifetime
     private sealed class FakeBroker : IBrokerConnection
     {
         private readonly Channel<BrokerMessage> _sent = Channel.CreateUnbounded<BrokerMessage>();
+        private readonly TaskCompletionSource _listening = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private Action<BrokerMessage> _onMessage = _ => { };
+
+        /// <summary>Completes when the gateway is ready to receive messages.</summary>
+        public Task Listening => _listening.Task;
 
         /// <summary>What the gateway has published.</summary>
         public ChannelReader<BrokerMessage> Sent => _sent.Reader;
@@ -92,6 +99,7 @@ public sealed class GatewayWorkerTests : IAsyncLifetime
         public Task RunAsync(Action<BrokerMessage> onMessage, Action onConnected, CancellationToken cancellationToken)
         {
             _onMessage = onMessage;
+            _listening.SetResult();
 
             return UntilCancelledAsync(cancellationToken);
         }
