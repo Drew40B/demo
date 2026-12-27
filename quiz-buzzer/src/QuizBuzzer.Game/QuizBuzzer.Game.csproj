@@ -1,2 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <PackageReference Include="StackExchange.Redis" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Presses/ClaimRound.lua" LogicalName="ClaimRound.lua" />
+  </ItemGroup>
 </Project>
