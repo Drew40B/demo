@@ -5,7 +5,9 @@
     // Runs Docker Compose inside the container, separate from the host's Docker.
     "ghcr.io/devcontainers/features/docker-in-docker:4": {},
     // Provides the `claude` command in the container's terminal.
-    "ghcr.io/anthropics/devcontainer-features/claude-code:1": {}
+    "ghcr.io/anthropics/devcontainer-features/claude-code:1": {},
+    // Provides `gh`, for opening pull requests. Run `gh auth login` after each rebuild.
+    "ghcr.io/devcontainers/features/github-cli:1": {}
   },
   "containerEnv": {
     // Keep build output on the container's own disk. NuGet's build cache can be
