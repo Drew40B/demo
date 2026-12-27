@@ -51,15 +51,23 @@ refused() {
 }
 
 check_topics() {
-    # Another buzzer's topic first. If the broker let it through, it would arrive first too.
-    with mqtt gateway-certificates $mosquitto \
-        mosquitto_sub "${broker[@]}" "${tls[@]}" -t 'buzzers/+/press' -v -W 6 >"$work/presses" 2>/dev/null &
+    # Stops at the first press. Another buzzer's topic is tried first, so if the broker let it through, it would be
+    # the one received. Waits for each step instead of a fixed time, because containers can be slow to start.
+    # The terminal (-t) makes the client write each line at once.
+    with mqtt gateway-certificates -t $mosquitto \
+        mosquitto_sub "${broker[@]}" "${tls[@]}" -t 'buzzers/+/press' -v -d -C 1 -W 60 >"$work/listener" 2>&1 &
     local listener=$!
-    sleep 2
+    for _ in $(seq 150); do
+        ! grep -q '^Subscribed' "$work/listener" || break
+        sleep 0.2
+    done
+    grep -q '^Subscribed' "$work/listener" || fail "buzzer topics: not listening: $(cat "$work/listener")"
     with mqtt emulator-certificates $mosquitto mosquitto_pub "${broker[@]}" "${web1[@]}" -t buzzers/web-02/press -m forged
     with mqtt emulator-certificates $mosquitto mosquitto_pub "${broker[@]}" "${web1[@]}" -t buzzers/web-01/press -m real
     wait $listener || true
-    [ "$(cat "$work/presses")" = "buzzers/web-01/press real" ] || fail "buzzer topics: received '$(cat "$work/presses")'"
+    # The other lines are the client's own messages.
+    tr -d '\r' <"$work/listener" | grep '^buzzers/' >"$work/presses" || true
+    [ "$(cat "$work/presses")" = "buzzers/web-01/press real" ] || fail "buzzer topics: received '$(cat "$work/listener")'"
     pass "a buzzer can press for itself but not for another buzzer"
 
     # The broker accepts any subscription, but checks each message before delivering it.
@@ -68,7 +76,7 @@ check_topics() {
             mosquitto_pub "${broker[@]}" "${tls[@]}" -t "buzzers/$id/state" -m "for $id" --retain
     done
     with mqtt emulator-certificates $mosquitto \
-        mosquitto_sub "${broker[@]}" "${web1[@]}" -t 'buzzers/+/state' -v -W 3 >"$work/states" 2>/dev/null || true
+        mosquitto_sub "${broker[@]}" "${web1[@]}" -t 'buzzers/+/state' -v -W 8 >"$work/states" 2>/dev/null || true
     [ "$(cat "$work/states")" = "buzzers/web-01/state for web-01" ] || fail "buzzer states: received '$(cat "$work/states")'"
     pass "a buzzer can read its own state but not another buzzer's"
 }
