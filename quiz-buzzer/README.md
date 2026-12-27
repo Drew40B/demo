@@ -2,6 +2,21 @@
 
 A live quiz game with physical and emulated buzzers. See [DESIGN.md](DESIGN.md) for how it works and the development phases.
 
+## Run it
+
+```sh
+docker compose up --build
+```
+
+This creates the certificates on the first start, then runs Mosquitto, Redis and the game service. Only the broker's port, 8883, is reachable from outside. `docker compose down` stops everything, and adding `--volumes` also deletes the games and certificates.
+
+To connect a Pico 2 W, see [firmware/README.md](firmware/README.md).
+
+## Test it
+
+- `dotnet test` runs the unit and API tests. It needs Docker, for Redis.
+- `tests/compose/check.sh` starts a separate copy of the system and checks its encryption and permissions.
+
 ## Code style
 
 For C# code:
