@@ -12,7 +12,7 @@ public sealed class PressApi(IGameActions actions) : PressService.PressServiceBa
     public override async Task<SubmitPressResponse> SubmitPress(SubmitPressRequest request, ServerCallContext context)
     {
         var result = await actions.SubmitPressAsync(new Press(
-            Require(request.BuzzerId, "buzzer_id"),
+            RequireBuzzerId(request.BuzzerId),
             Require(request.RoundId, "round_id"),
             TimeSpan.FromMilliseconds(request.ReactionMs)));
 

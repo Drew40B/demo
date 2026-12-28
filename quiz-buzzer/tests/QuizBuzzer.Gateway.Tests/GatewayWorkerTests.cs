@@ -15,6 +15,7 @@ public sealed class GatewayWorkerTests : IAsyncLifetime
 
     private readonly FakeBroker _broker = new();
     private readonly FakePressService _game = new();
+    private readonly FakeBuzzerService _statuses = new();
     private readonly FakeGameListener _games = new();
     private readonly GatewayWorker _gateway;
 
@@ -22,8 +23,9 @@ public sealed class GatewayWorkerTests : IAsyncLifetime
     {
         var states = new StatePublisher(_broker, NullLogger<StatePublisher>.Instance);
         var presses = new PressForwarder(_game, NullLogger<PressForwarder>.Instance);
+        var statuses = new StatusReporter(_statuses, NullLogger<StatusReporter>.Instance);
         _games.States = states;
-        _gateway = new(_broker, presses, states, _games, NullLogger<GatewayWorker>.Instance);
+        _gateway = new(_broker, presses, states, statuses, _games, NullLogger<GatewayWorker>.Instance);
     }
 
     public async ValueTask InitializeAsync()
@@ -81,6 +83,53 @@ public sealed class GatewayWorkerTests : IAsyncLifetime
         Assert.Equal(state, await _broker.Sent.ReadAsync(_timeout.Token));
     }
 
+    [Fact]
+    public async Task A_buzzer_that_never_stops_pressing_does_not_hold_up_the_others()
+    {
+        // The game service does not answer, so every press stays on its way.
+        _game.Answer = new TaskCompletionSource<SubmitPressResponse>().Task;
+        for (var i = 0; i < 2000; i++)
+        {
+            _broker.Receive(BuzzerTopics.Press("faulty"), """{"roundId":"r1","reactionMs":1}""");
+        }
+
+        _broker.Receive(BuzzerTopics.Press("b"), """{"roundId":"r1","reactionMs":300}""");
+
+        var received = new List<string>();
+        while (!received.Contains("b"))
+        {
+            received.Add((await _game.Presses.ReadAsync(_timeout.Token)).BuzzerId);
+        }
+
+        // Presses are sent at the same time, so any of the faulty buzzer's may still follow.
+        Assert.InRange(received.Count, 1, 4);
+    }
+
+    [Fact]
+    public async Task A_buzzer_can_press_again_once_its_earlier_presses_were_answered()
+    {
+        for (var i = 0; i < 10; i++)
+        {
+            var round = $"r{i}";
+            _broker.Receive(BuzzerTopics.Press("a"), MessageJson.Write(new PressMessage(round, 1)));
+
+            Assert.Equal(round, (await _game.Presses.ReadAsync(_timeout.Token)).RoundId);
+            // The allowance returns a moment after the answer.
+            await Task.Delay(20, _timeout.Token);
+        }
+    }
+
+    [Fact]
+    public async Task The_game_service_learns_each_status_even_if_it_was_unavailable()
+    {
+        _statuses.Failures = 1;
+        _broker.Receive(BuzzerTopics.Status("a"), BuzzerStatus.Online, retained: true);
+        Assert.Equal(new() { BuzzerId = "a", Online = true }, await _statuses.Reports.ReadAsync(_timeout.Token));
+
+        _broker.Receive(BuzzerTopics.Status("a"), BuzzerStatus.Offline);
+        Assert.Equal(new() { BuzzerId = "a", Online = false }, await _statuses.Reports.ReadAsync(_timeout.Token));
+    }
+
     private sealed class FakeBroker : IBrokerConnection
     {
         private readonly Channel<BrokerMessage> _sent = Channel.CreateUnbounded<BrokerMessage>();
@@ -120,16 +169,45 @@ public sealed class GatewayWorkerTests : IAsyncLifetime
 
         public ChannelReader<SubmitPressRequest> Presses => _presses.Reader;
 
+        public Task<SubmitPressResponse> Answer { get; set; } =
+            Task.FromResult(new SubmitPressResponse { Outcome = PressOutcome.Won });
+
         public override AsyncUnaryCall<SubmitPressResponse> SubmitPressAsync(
             SubmitPressRequest request, Metadata? headers = null, DateTime? deadline = null, CancellationToken cancellationToken = default)
         {
             _presses.Writer.TryWrite(request);
 
-            return new(
-                Task.FromResult(new SubmitPressResponse { Outcome = PressOutcome.Won }),
-                Task.FromResult(new Metadata()), () => Status.DefaultSuccess, () => [], () => { });
+            // As in a real client, cancelling ends the call.
+            return Reply(Answer.WaitAsync(cancellationToken));
         }
     }
+
+    private sealed class FakeBuzzerService : BuzzerService.BuzzerServiceClient
+    {
+        private readonly Channel<ReportStatusRequest> _reports = Channel.CreateUnbounded<ReportStatusRequest>();
+
+        /// <summary>The reports that were accepted.</summary>
+        public ChannelReader<ReportStatusRequest> Reports => _reports.Reader;
+
+        /// <summary>How many reports to fail before accepting any.</summary>
+        public int Failures { get; set; }
+
+        public override AsyncUnaryCall<ReportStatusResponse> ReportStatusAsync(
+            ReportStatusRequest request, Metadata? headers = null, DateTime? deadline = null, CancellationToken cancellationToken = default)
+        {
+            if (Failures-- > 0)
+            {
+                return Reply(Task.FromException<ReportStatusResponse>(new RpcException(new(StatusCode.Unavailable, ""))));
+            }
+
+            _reports.Writer.TryWrite(request);
+
+            return Reply(Task.FromResult(new ReportStatusResponse()));
+        }
+    }
+
+    private static AsyncUnaryCall<T> Reply<T>(Task<T> response) =>
+        new(response, Task.FromResult(new Metadata()), () => Status.DefaultSuccess, () => [], () => { });
 
     // The tests report changes to the games themselves.
     private sealed class FakeGameListener : IGameListener

@@ -24,7 +24,7 @@ The first start takes a few minutes, because it downloads and builds everything 
 |---|---|
 | Host controls. Sign in as `host`, with the password `quiz-buzzer-demo`. | https://localhost:8442/host |
 | Games in progress and scoreboards | https://localhost:8442 |
-| Buzzers to press: `web-04`, `web-05` and `web-06` | https://localhost:8443 |
+| Players: get a buzzer of your own | https://localhost:8443 |
 
 **Default login:** the username and password above are only there to keep the demo simple. A real deployment would create its own when it is deployed. To choose your own password, run `docker compose run --rm set-host-password`. It works at once and replaces the default.
 
@@ -55,8 +55,8 @@ Then restart the browser.
 You can play every part yourself, with the pages side by side.
 
 1. **Host:** sign in and choose "New game".
-2. **Host:** add at least one player, by buzzer ID and name. For example, `web-04` is Maya. Add `web-01` as well for an opponent that presses by itself.
-3. **Player:** open the buzzers page and choose `web-04`.
+2. **Player:** open the players page and choose "Get a buzzer". Tell the host its ID, such as `web-04`.
+3. **Host:** add the player, by buzzer ID and name. For example, `web-04` is Maya. Add `web-01` as well for an opponent that presses by itself. If "offline" appears beside an ID, nothing is connected with it, so check it.
 4. **Host:** read a question aloud, then choose "Open buzzers".
 5. **Player:** press "Buzz". If you are first, your light comes on.
 6. **Host:** choose "Right" for a point, or "Wrong" to lock that player out and let the others try.
@@ -65,10 +65,19 @@ You can play every part yourself, with the pages side by side.
 | Buzzers | What they do |
 |---|---|
 | `web-01`, `web-02`, `web-03` | Press by themselves at a random moment |
-| `web-04`, `web-05`, `web-06` | Wait for you to press them |
-| Others, such as `web-07` | Can be added, but nothing is connected to press them |
+| `web-04` to `web-18` | Given to players, one for each browser. To play as two people on one computer, use a private window for the second |
 
-**One computer only, for now:** the buzzer pages open only on the computer that runs the app. Players will be able to join from their own devices in [phase 8](DESIGN.md#10-development-phases).
+A buzzer that is not in a game goes back to the pool 5 minutes after its page is closed, or after 30 minutes if it is open.
+
+### Play on several devices
+
+By default, the pages open only on the computer that runs the app. To let players on the same network join with their phones:
+
+1. Start the app with `EMULATOR_ADDRESS=0.0.0.0 docker compose up`. On Windows, put `EMULATOR_ADDRESS=0.0.0.0` in a `.env` file instead. Do this directly on the computer, because a dev container's ports are not reachable from other devices.
+2. Find the computer's address on the network, such as `192.168.1.20`, and allow port 8443 if its firewall asks.
+3. Players open `https://192.168.1.20:8443`, with your address, and continue past the [browser warning](#run-it).
+
+The host page stays on your computer. To show the scoreboard on other devices too, set your own password first, then also set `WEB_ADDRESS=0.0.0.0`.
 
 ## Settings
 
@@ -79,7 +88,8 @@ These can be set in the environment or in a `.env` file, which git ignores.
 | `HOST_LOGIN_LIFETIME` | `04:00:00` | How long the host stays signed in, up to a day |
 | `WEB_PORT` | `8442` | Port for the host controls and scoreboards |
 | `WEB_ADDRESS` | `127.0.0.1` | Who can open them: only this computer, or with `0.0.0.0` your whole network. Set your own password first |
-| `EMULATOR_PORT` | `8443` | Port for the buzzers to press, only from this computer |
+| `EMULATOR_PORT` | `8443` | Port for the players' buzzers |
+| `EMULATOR_ADDRESS` | `127.0.0.1` | Who can open them: only this computer, or with `0.0.0.0` your whole network |
 | `MQTT_PORT` | `8883` | Port for physical buzzers |
 
 `docker compose down` stops everything. Adding `--volumes` also deletes the games, the certificates and your own host password.

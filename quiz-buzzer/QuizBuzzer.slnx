@@ -12,6 +12,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/QuizBuzzer.Auth.Tests/QuizBuzzer.Auth.Tests.csproj" />
+    <Project Path="tests/QuizBuzzer.Emulator.Tests/QuizBuzzer.Emulator.Tests.csproj" />
     <Project Path="tests/QuizBuzzer.Gateway.Tests/QuizBuzzer.Gateway.Tests.csproj" />
     <Project Path="tests/QuizBuzzer.System.Tests/QuizBuzzer.System.Tests.csproj" />
     <Project Path="tests/QuizBuzzer.Game.Tests/QuizBuzzer.Game.Tests.csproj" />

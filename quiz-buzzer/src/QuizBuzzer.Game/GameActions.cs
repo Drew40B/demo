@@ -39,6 +39,9 @@ public interface IGameActions
 
     /// <summary>Finds the game a buzzer is in, then tries to claim the round for it.</summary>
     Task<PressResult> SubmitPressAsync(Press press);
+
+    /// <summary>Records whether a buzzer is connected.</summary>
+    Task ReportStatusAsync(string buzzerId, bool online);
 }
 
 /// <summary>Carries out host actions and presses. Holds no game state.</summary>
@@ -98,6 +101,8 @@ public sealed partial class GameActions(IGameStore store, IWinnerSelector winner
 
         return result;
     }
+
+    public Task ReportStatusAsync(string buzzerId, bool online) => store.SetOnlineAsync(buzzerId, online);
 
     // Saves a host action and logs what came of it. The target is the buzzer or round that the host named, if any.
     private async Task<GameState> UpdateAsync(

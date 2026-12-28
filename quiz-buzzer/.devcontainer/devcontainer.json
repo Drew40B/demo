@@ -18,7 +18,7 @@
   "forwardPorts": [8442, 8443],
   "portsAttributes": {
     "8442": { "label": "Host controls and scoreboards", "protocol": "https" },
-    "8443": { "label": "Buzzers to press", "protocol": "https" }
+    "8443": { "label": "Buzzers for players", "protocol": "https" }
   },
   "postCreateCommand": "dotnet restore",
   "customizations": {

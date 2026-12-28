@@ -87,7 +87,9 @@ public sealed class CallerAccessTests(RedisFixture redis) : IAsyncLifetime
         var cancel = TestContext.Current.CancellationToken;
 
         Assert.Equal(presses, await IsAllowedAsync(async () => await new PressService.PressServiceClient(channel)
-            .SubmitPressAsync(new() { BuzzerId = "nobody", RoundId = "none" }, cancellationToken: cancel)));
+            .SubmitPressAsync(new() { BuzzerId = "nobody-1", RoundId = "none" }, cancellationToken: cancel)));
+        Assert.Equal(presses, await IsAllowedAsync(async () => await new BuzzerService.BuzzerServiceClient(channel)
+            .ReportStatusAsync(new() { BuzzerId = "nobody-1" }, cancellationToken: cancel)));
         Assert.Equal(host, await CanCreateGameAsync(channel, TestTokens.Create()));
         Assert.Equal(updates, await IsAllowedAsync(async () =>
         {

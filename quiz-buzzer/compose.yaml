@@ -26,6 +26,7 @@ services:
       - emulator-certificates:/certificates/emulator
       - host-account:/storage/host-account
       - web-keys:/storage/web-keys
+      - emulator-keys:/storage/emulator-keys
 
   # Run by hand to set up a physical buzzer: docker compose run --rm buzzer-certificate pico-01
   buzzer-certificate:
@@ -200,7 +201,7 @@ services:
     volumes:
       - gateway-certificates:/certificates:ro
 
-  # Buzzers that press by themselves whenever they are open, and a page with buzzers to press: https://localhost:8443
+  # Buzzers that press by themselves whenever they are open, and a page that gives each player one: https://localhost:8443
   emulator:
     pull_policy: build
     build:
@@ -214,15 +215,18 @@ services:
     environment:
       Emulator__BrokerHost: mqtt.quizbuzzer.internal
       Emulator__CertificatesPath: /certificates
-      Emulator__ManualBuzzers: web-04,web-05,web-06
+      # The system tests use web-19 and web-20.
+      Emulator__PlayerBuzzers: web-04,web-05,web-06,web-07,web-08,web-09,web-10,web-11,web-12,web-13,web-14,web-15,web-16,web-17,web-18
       Emulator__ScriptedBuzzers: web-01,web-02,web-03
       Certificates__Path: /certificates/emulator
-    # Only from this computer, because the page does not limit who can press which buzzer yet.
+      Keys__Path: /keys
+    # Only from this computer unless EMULATOR_ADDRESS says otherwise, so that nothing is open to others by surprise.
     ports:
-      - "127.0.0.1:${EMULATOR_PORT:-8443}:5001"
+      - "${EMULATOR_ADDRESS:-127.0.0.1}:${EMULATOR_PORT:-8443}:5001"
     networks: [mqtt]
     volumes:
       - emulator-certificates:/certificates:ro
+      - emulator-keys:/keys
     healthcheck:
       test: wget -q -O /dev/null --no-check-certificate https://localhost:5001/health
       interval: 10s
@@ -282,5 +286,6 @@ volumes:
   emulator-certificates:
   host-account:
   web-keys:
+  emulator-keys:
   mosquitto-data:
   redis-data:

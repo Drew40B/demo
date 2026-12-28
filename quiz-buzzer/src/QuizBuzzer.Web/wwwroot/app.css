@@ -41,6 +41,7 @@ h1 { font-size: 2rem; line-height: 1.2; margin: 0.5rem 0 1rem; }
 h2 { font-size: 1.25rem; margin: 2rem 0 0.5rem; }
 a { color: var(--accent); }
 small { color: var(--quiet); margin-left: 0.5rem; }
+.offline { color: var(--bad); }
 
 .title { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 1rem; }
 

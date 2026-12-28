@@ -104,7 +104,7 @@ case "${1:-}" in
             issue_buzzer "/certificates/emulator/web-$number" "web-$number" 1654
         done
         # Folders that services write to. New ones belong to root.
-        chown 1654 /certificates/emulator /storage/host-account /storage/web-keys
+        chown 1654 /certificates/emulator /storage/host-account /storage/web-keys /storage/emulator-keys
         ;;
     buzzer)
         if ! printf '%s' "${2:-}" | grep -qE '^pico-[0-9]{2,4}$'; then

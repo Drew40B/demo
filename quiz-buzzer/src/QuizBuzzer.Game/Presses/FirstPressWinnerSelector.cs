@@ -14,7 +14,7 @@ public interface IWinnerSelector
 /// <remarks>The decision is made in ClaimRound.lua. This class only runs it and reads the result.</remarks>
 public sealed class FirstPressWinnerSelector(IConnectionMultiplexer redis) : IWinnerSelector
 {
-    private static readonly string ClaimScript = ReadScript();
+    private static readonly string ClaimScript = RedisScripts.Read("ClaimRound.lua");
 
     public async Task<PressResult> SubmitAsync(string gameId, Press press)
     {
@@ -32,14 +32,5 @@ public sealed class FirstPressWinnerSelector(IConnectionMultiplexer redis) : IWi
             ]);
 
         return Enum.Parse<PressResult>(result.ToString());
-    }
-
-    // The project file embeds the script in the assembly, so there is no separate file to deploy.
-    private static string ReadScript()
-    {
-        using var stream = typeof(FirstPressWinnerSelector).Assembly.GetManifestResourceStream("ClaimRound.lua")!;
-        using var reader = new StreamReader(stream);
-
-        return reader.ReadToEnd();
     }
 }

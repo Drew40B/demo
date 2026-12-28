@@ -80,7 +80,7 @@ public sealed partial class HostActions(
     private static string Describe(RpcException error) => error.Trailers.GetValue(GameErrors.RefusalTrailer) switch
     {
         { } name => Describe(Enum.TryParse<Refusal>(name, out var refusal) ? refusal : Refusal.Unspecified),
-        null when error.StatusCode == StatusCode.InvalidArgument => "Please fill in every field.",
+        null when error.StatusCode == StatusCode.InvalidArgument => "Please check what you entered.",
         null => "The game service cannot be reached right now. Please try again.",
     };
 

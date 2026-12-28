@@ -45,6 +45,10 @@ public sealed record GameState(string Id)
     public ImmutableSortedDictionary<string, Player> Players { get; init; } =
         ImmutableSortedDictionary.Create<string, Player>(StringComparer.Ordinal);
 
+    /// <summary>Every buzzer that was connected when the game was loaded, including those of other games.</summary>
+    /// <remarks>Only for showing to the host. It is stored separately, and no rule depends on it.</remarks>
+    public IReadOnlySet<string> OnlineBuzzers { get; init; } = ImmutableHashSet<string>.Empty;
+
     /// <summary>Whether a press from this player would be accepted now.</summary>
     /// <remarks>Used to tell players. ClaimRound.lua checks the same when a press arrives, and has the final say.</remarks>
     public bool IsOpenFor(Player player) => Round is { Claim: null } && !player.LockedOut;

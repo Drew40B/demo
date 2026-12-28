@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.Authentication.Cookies;
+using QuizBuzzer.Hosting;
+
 namespace QuizBuzzer.Emulator;
 
 /// <summary>Registers the services that Program.cs needs.</summary>
@@ -24,12 +27,42 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>Adds the buzzers on the web page. Needs <see cref="AddEmulatedBuzzers"/>.</summary>
-    public static IServiceCollection AddManualBuzzers(this IServiceCollection services)
+    /// <summary>Adds the buzzers that are given to players. Needs <see cref="AddEmulatedBuzzers"/>.</summary>
+    public static IServiceCollection AddBuzzerPool(this IServiceCollection services)
     {
-        services.AddSingleton<IManualBuzzers, ManualBuzzers>();
-        // Runs the same object in the background. AddHostedService<ManualBuzzers>() would create a second one.
-        services.AddHostedService(provider => (ManualBuzzers)provider.GetRequiredService<IManualBuzzers>());
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<IBuzzerPool, BuzzerPool>();
+        // Runs the same object in the background. AddHostedService<BuzzerPool>() would create a second one.
+        services.AddHostedService(provider => (BuzzerPool)provider.GetRequiredService<IBuzzerPool>());
+
+        return services;
+    }
+
+    /// <summary>Adds the encrypted cookie that remembers each player's buzzer, and the limit on asking for one.</summary>
+    public static IServiceCollection AddPlayers(this IServiceCollection services)
+    {
+        services.AddCascadingAuthenticationState();
+        services.AddAuthorization();
+        services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
+        {
+            // The page that gives out buzzers.
+            options.LoginPath = "/";
+            // The __Host- prefix makes the browser refuse the cookie unless it came from this exact site over HTTPS. The
+            // names differ from the web app's, because browsers share cookies between the ports of one computer.
+            options.Cookie.Name = "__Host-quiz-buzzer-player";
+            options.Cookie.HttpOnly = true;
+            options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+            options.Cookie.SameSite = SameSiteMode.Strict;
+            options.SlidingExpiration = false;
+        });
+        services.AddAntiforgery(options =>
+        {
+            options.Cookie.Name = "__Host-quiz-buzzer-player-form";
+            options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+        });
+        services.AddStoredKeys("quiz-buzzer-emulator");
+        // Enough for a room full of players who share one address.
+        services.AddFormRateLimit(attemptsPerMinute: 30);
 
         return services;
     }

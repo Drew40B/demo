@@ -1,33 +1,42 @@
-@page "/buzzers/{BuzzerId}"
+@page "/buzzer"
 @rendermode InteractiveServer
+@attribute [Authorize]
 @implements IDisposable
-@inject IManualBuzzers Buzzers
+@inject IBuzzerPool Pool
+@inject AuthenticationStateProvider Authentication
 
-<PageTitle>@BuzzerId</PageTitle>
+<PageTitle>@(_buzzer?.Id ?? "Quiz Buzzer")</PageTitle>
 <main>
-    <h1>@BuzzerId</h1>
     @if (_buzzer is null)
     {
-        <p>There is no such buzzer here. <a href="/">Pick another</a></p>
+        <h1>No buzzer</h1>
+        <p role="status">This buzzer went back to the pool, because it was not in a game. <a href="/">Get another</a></p>
     }
     else
     {
         var state = _buzzer.State;
+        <h1>@_buzzer.Id</h1>
         <div class="light @(state.Led ? "on" : "")" role="img" aria-label="@(state.Led ? "Light on" : "Light off")"></div>
-        <button class="buzzer" disabled="@(!state.Open || !RendererInfo.IsInteractive)" @onclick="_buzzer.PressAsync">Buzz</button>
+        <button class="buzzer" disabled="@(!state.Open || !RendererInfo.IsInteractive)" @onclick="PressAsync">Buzz</button>
         <p role="status">@Describe(state)</p>
     }
 </main>
 
 @code {
+    private BuzzerLease? _lease;
     private IEmulatedBuzzer? _buzzer;
+    private bool _pressing;
 
-    [Parameter]
-    public string BuzzerId { get; set; } = "";
-
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
-        _buzzer = Buzzers.Find(BuzzerId);
+        _lease = PlayerCookie.Read((await Authentication.GetAuthenticationStateAsync()).User);
+        if (_lease is null)
+        {
+            return;
+        }
+
+        Pool.TakenBack += OnTakenBack;
+        _buzzer = Pool.Open(_lease);
         if (_buzzer is not null)
         {
             _buzzer.StateChanged += OnStateChanged;
@@ -36,13 +45,51 @@
 
     public void Dispose()
     {
+        Pool.TakenBack -= OnTakenBack;
         if (_buzzer is not null)
         {
             _buzzer.StateChanged -= OnStateChanged;
+            Pool.Close(_lease!);
+        }
+    }
+
+    // A second click while the first is being sent would do nothing.
+    private async Task PressAsync()
+    {
+        if (_pressing || _buzzer is null)
+        {
+            return;
+        }
+
+        _pressing = true;
+        try
+        {
+            await _buzzer.PressAsync();
+        }
+        finally
+        {
+            _pressing = false;
         }
     }
 
     private void OnStateChanged(BuzzerState state) => _ = InvokeAsync(StateHasChanged);
+
+    private void OnTakenBack(BuzzerLease lease)
+    {
+        if (lease == _lease)
+        {
+            _ = InvokeAsync(() =>
+            {
+                if (_buzzer is not null)
+                {
+                    _buzzer.StateChanged -= OnStateChanged;
+                    _buzzer = null;
+                }
+
+                StateHasChanged();
+            });
+        }
+    }
 
     private static string Describe(BuzzerState state) => state switch
     {

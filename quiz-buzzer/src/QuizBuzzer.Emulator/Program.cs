@@ -9,10 +9,15 @@ builder.Services.AddCertificates();
 builder.Services.AddEncryptedPort();
 builder.Services.AddEmulatedBuzzers();
 builder.Services.AddScriptedPlayers();
-builder.Services.AddManualBuzzers();
+builder.Services.AddBuzzerPool();
+builder.Services.AddPlayers();
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 
 var app = builder.Build();
+app.UseSecurityHeaders();
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseRateLimiter();
 app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapHealthChecks("/health");

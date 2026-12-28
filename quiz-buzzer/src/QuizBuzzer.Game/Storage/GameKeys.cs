@@ -8,6 +8,9 @@ public sealed record GameKeys(string GameId)
     /// <summary>Set of the IDs of games that have not ended.</summary>
     public static readonly RedisKey ActiveGames = "games";
 
+    /// <summary>Set of the IDs of buzzers that are connected.</summary>
+    public static readonly RedisKey OnlineBuzzers = "online-buzzers";
+
     /// <summary>
     /// Publish/subscribe channel that announces every stored change. Each message is the ID of the game that changed.
     /// </summary>

@@ -4,7 +4,7 @@ A demo application that shows multi-service design, with an emphasis on security
 
 A host reads out a question and opens the round. The first valid press wins the chance to answer and lights up that player's buzzer. The game is deliberately simple. The interesting part is what sits behind it: every service and buzzer proves its identity with its own certificate, and when several players buzz at once, exactly one wins.
 
-> **Status:** a host can run a game from a browser with emulated buzzers, and anyone can watch the scores. Everything runs in Docker Compose. Anything marked **planned** is designed but not built. See [development phases](#10-development-phases).
+> **Status:** a host can run a game from a browser, each player gets an emulated buzzer on their own device, and anyone can watch the scores. Everything runs in Docker Compose. Anything marked **planned** is designed but not built. See [development phases](#10-development-phases).
 
 ## Contents
 
@@ -97,9 +97,8 @@ Mosquitto and Redis are used as supplied, with configuration only.
 
 The emulator stands in for hardware. Each emulated buzzer has its own MQTT connection, client certificate and topics, as a Pico will have. The rest of the system does not treat it differently, and the emulator has no other route to the game.
 
-- **By hand:** a simple page has a few buzzers with a button and a light. Anyone who opens it can press any of them, so it is reachable only from the same computer.
+- **By players:** each player opens a page and is given a free buzzer of their own, with a button and a light, from a fixed pool. See [online players](#online-players).
 - **By script:** each scripted buzzer presses at a random moment whenever it is open. Demos and automated tests use these.
-- **Planned (phase 8):** each player opens the page and is given a free buzzer of their own from a fixed pool.
 
 ## 4. Messages and data
 
@@ -121,9 +120,10 @@ The emulator stands in for hardware. Each emulated buzzer has its own MQTT conne
 
 ### gRPC
 
-The game service offers three groups of operations, defined in [game.proto](src/QuizBuzzer.Contracts/game.proto):
+The game service offers four groups of operations, defined in [game.proto](src/QuizBuzzer.Contracts/game.proto):
 
 - **Presses:** submitted by the device gateway.
+- **Buzzer status:** reported by the device gateway, so that the host can see which buzzers are offline.
 - **Host actions:** create a game, assign buzzers, remove buzzers, open a round, mark an answer, skip a question and end the game.
 - **Live updates:** a stream for the gateway and web app. Each new connection starts with a full snapshot, so a client that reconnects is immediately up to date. The gateway and the web app each follow all games with one stream, however many people are watching. The web app fetches a finished game with a single call.
 
@@ -141,8 +141,9 @@ Only the game service connects to Redis. It stores games, the current question a
 | `game:{id}:scores` | Score for each buzzer |
 | `game:{id}:lockouts` | Buzzers locked out of the current question, or of the latest one between questions |
 | `buzzer:{id}` | The game a buzzer is assigned to, so it can only be in one |
+| `online-buzzers` | IDs of the buzzers that are connected |
 
-The game rules are written in C#. A host action loads the game, applies the rules, and saves only if the game's version has not changed. If it has, the action starts again from the new state. Presses are the exception: they are decided inside Redis, as described next.
+The game rules are written in C#. A host action loads the game, applies the rules, and saves only if the game's version has not changed. If it has, the action starts again from the new state. Presses are the exception: they are decided inside Redis, as described next. A buzzer's status is also saved by a script, and counts as a change to its game, so that everyone following the game sees it.
 
 ## 5. Choosing a winner
 
@@ -199,6 +200,9 @@ High availability and automated recovery are purposely out of scope. There is on
 | Failure | What the design does |
 |---|---|
 | Any service stops | Docker Compose restarts it if it fails. The others reconnect by themselves. |
+| Emulator restarts | It keeps nothing on disk about who has which buzzer. Players get their own back from their cookie, and a buzzer that is in a game is not given to anyone new. |
+| A buzzer disappears | The broker reports it, and the host sees "offline" beside the player. The same is shown for an ID that does not exist. |
+| A faulty buzzer never stops pressing | The gateway lets each buzzer have only three presses on their way at once, and ignores the rest, so the others are not held up. |
 | Game service or gateway restarts | They keep nothing that matters in memory. The game service reads Redis, and the gateway gets a full snapshot and publishes each buzzer's state again. |
 | Redis restarts | It reloads from disk. Every change is written there before it is confirmed (`appendfsync always`). |
 | A press arrives late or twice | It is ignored, because its round has closed or been claimed. If the winner's press is sent again, the answer is still "won", in case the first reply was lost. |
@@ -212,6 +216,7 @@ High availability and automated recovery are purposely out of scope. There is on
 | Buzzer | Its own client certificate | Use only its own MQTT topics, enforced by the broker |
 | Service | Its own certificate, checked by both sides | Use only what its role allows, as listed under [certificates](#certificates) |
 | Host | Username and password, exchanged for a short-lived JWT | Control games |
+| Online player | An encrypted cookie, given with the buzzer | Press their own emulated buzzer |
 | Scoreboard viewer | None | View scores only |
 
 ### Host login
@@ -225,9 +230,19 @@ The web app allows each address ten login attempts a minute.
 
 Version 1 has one host account. A command sets its password and stores only a hash. Docker Compose also has a public default password, which works until another is set, so that the demo starts in one step. For that reason, its web app can be opened only from the same computer unless configured otherwise. A real deployment must not have a default: without one, nobody can sign in until a password is set.
 
-### Online players (planned, phase 8)
+### Online players
 
-Players will need no account. The emulator will give each visitor one buzzer and remember it in an encrypted cookie. Requests will be rate limited, and unassigned buzzers will return to the pool when idle, so visitors cannot use up the pool for long.
+Players need no account. The emulator gives each browser one buzzer from a pool of 15, and remembers it in an encrypted cookie that scripts cannot read. The page takes the buzzer only from this cookie, so a player cannot press someone else's.
+
+These rules stop visitors from using up the pool for long:
+
+- A buzzer in a game always stays with its player.
+- Any other goes back to the pool 5 minutes after its page was closed, or after 30 minutes even if the page is open.
+- A player who returns later gets the same buzzer, if nobody else has it and it is not in a game by then. Otherwise they get another.
+- A new player never gets a buzzer that is already in a game, because that place belongs to someone else.
+- Each address can ask for a buzzer 30 times a minute. This is enough for a room full of players who share one address.
+
+The game service also checks the format of buzzer IDs and the length of names, instead of relying on the web page.
 
 ### Certificates
 
@@ -242,7 +257,7 @@ One CA issues every certificate, so a valid certificate only proves that its own
 
 - **Mosquitto** uses the name as the username for topic permissions, and as the client ID, so one buzzer cannot disconnect another. Each certificate can have only one connection at a time.
 - **Redis** gives access only to the name `game-service`, and only to the game's own keys.
-- **The game service** accepts presses only from `device-gateway`, and host actions only from `web-app` with a host's JWT. Both can follow live updates. Only the health check is open to callers without a certificate.
+- **The game service** accepts presses and buzzer status only from `device-gateway`, and host actions only from `web-app` with a host's JWT. Both can follow live updates. Only the health check is open to callers without a certificate.
 - **The auth service** accepts logins only from `web-app`.
 
 Apart from that default password, no secrets or private keys are committed to this repository. Every pull request is scanned for secrets and email addresses, and cannot be merged if the scan finds any.
@@ -257,7 +272,7 @@ Apart from that default password, no secrets or private keys are committed to th
 |---|---|---|---|
 | Physical buzzers (MQTT over TLS) | 8883 | 8883, through a TCP load balancer | Mosquitto, which must see each buzzer's certificate |
 | Host and scoreboard (HTTPS) | 8442, only from the same computer by default | 443, through an ingress | Web app, or the ingress in Kubernetes |
-| Emulated buzzers' page (HTTPS) | 8443, only from the same computer | 443, at its own web address | Emulator, or the ingress in Kubernetes |
+| Emulated buzzers' page (HTTPS) | 8443, only from the same computer by default | 443, at its own web address | Emulator, or the ingress in Kubernetes |
 
 An HTTP ingress would not pass a buzzer's certificate through to Mosquitto, so port 8883 needs its own load balancer.
 
@@ -296,7 +311,7 @@ Each phase ends with something that can be demonstrated.
 | **5. Gateway and scripted buzzers** | Device gateway, scripted buzzers, and a Compose run on every pull request | Emulated buzzers play a full game from press to LED | ✅ |
 | **6. Host and scoreboard** | Auth service, host controls, scoreboard, and a page for pressing a buzzer by hand | A signed-in host runs a game from a browser, and anyone can watch the scores | ✅ |
 | **7. Review** | Eleven reviews of the design, code, tests and documentation | Every finding is fixed, or recorded here with the reason for leaving it | ✅ |
-| **8. Browser buzzers** | Buzzer pool, player cookies and rate limits | A host and several players complete a game, each on their own device | Planned |
+| **8. Browser buzzers** | Buzzer pool, player cookies and rate limits | A host and several players complete a game, each on their own device | Check on real devices left |
 | **9. Recovery test** | | | Out of scope, to keep the demo simple |
 | **10. Kubernetes** | Manifests, cert-manager, ingress and the MQTT load balancer, tested on `kind` | A full game runs on a local cluster | Planned |
 | **11. Azure** | Terraform, sign-in from GitHub, and deploy and destroy workflows | One workflow deploys to Azure and another destroys it | Planned |
@@ -304,14 +319,13 @@ Each phase ends with something that can be demonstrated.
 
 **Early check, left from phase 4:** connecting a real Pico 2 W to Mosquitto with its own certificate is the least certain part of the design. The [connection check](firmware/README.md) passes in MicroPython on Linux, but has not been run on a Pico yet.
 
+**Left from phase 8:** the automated test plays a game with a separate browser session for each player, but on one computer. It has not been tried with real phones yet.
+
 **Found in the review, and left for a later phase:**
 
 | Work | Phase |
 |---|---|
-| Show the host when a buzzer is offline or does not exist | 8 |
-| Check IDs and name lengths in the game service, not only on the web page | 8 |
-| Stop one faulty buzzer from crowding out the others | 8 |
-| Count login attempts correctly behind a proxy | 10 |
+| Count login attempts, and requests for a buzzer, correctly behind a proxy | 10 |
 | Limit how much of the server public visitors can use | 11, before going public |
 | Replace the default login | 11, before going public |
 
@@ -343,5 +357,7 @@ These are accepted for a demo:
 - **Outages:** after a long one, pages can take around 25 seconds to catch up. During one, a game page opened for the first time can say that a game does not exist, and a buzzer page does not show that its connection is lost.
 - **Copies:** each service runs as a single copy. The game service is written and tested to run as several, but not the others.
 - **Unfinished games:** a game that nobody ends never expires, and keeps its buzzers.
+- **Buzzers without a player:** the emulator keeps its whole pool connected, so the host sees "offline" only for an ID that is not connected, not for a pool buzzer that nobody has taken.
+- **Old cookies:** just after the emulator restarts, someone whose cookie is less than 12 hours old could get back a buzzer that has since gone to another player, if they open the page first.
 - **Logins:** signing out does not cancel a copied login, which works until it expires.
 - **Stolen buzzers:** a certificate cannot be cancelled, so the host has to remove that buzzer from the game.

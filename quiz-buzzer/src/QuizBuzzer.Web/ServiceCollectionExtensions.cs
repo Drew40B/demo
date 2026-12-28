@@ -1,7 +1,5 @@
-using System.Threading.RateLimiting;
 using Grpc.Net.Client;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.DataProtection;
 using QuizBuzzer.Certificates;
 using QuizBuzzer.Contracts;
 using QuizBuzzer.Hosting;
@@ -59,23 +57,9 @@ public static class ServiceCollectionExtensions
             options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
         });
 
-        // Kept on persistent storage, so that a restart does not sign the host out.
-        services.AddDataProtection().SetApplicationName("quiz-buzzer-web");
-        services.AddOptions<Microsoft.AspNetCore.DataProtection.KeyManagement.KeyManagementOptions>()
-            .Configure<IConfiguration, ILoggerFactory>((options, configuration, loggers) =>
-                options.XmlRepository = new Microsoft.AspNetCore.DataProtection.Repositories.FileSystemXmlRepository(
-                    new DirectoryInfo(configuration.GetRequired("Keys:Path")), loggers));
-
-        // Slows down guessing. Only attempts count, not opening the login page.
-        services.AddRateLimiter(options =>
-        {
-            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            options.AddPolicy(LoginRateLimit.Policy, LoginRateLimit.GetPartition);
-            // Without a message, the "not found" page would be shown instead.
-            options.OnRejected = async (context, cancellationToken) =>
-                await context.HttpContext.Response.WriteAsync(
-                    "Too many attempts. Wait a minute, then go back and try again.", cancellationToken);
-        });
+        services.AddStoredKeys("quiz-buzzer-web");
+        // Slows down guessing.
+        services.AddFormRateLimit(attemptsPerMinute: 10);
 
         return services;
     }

@@ -51,7 +51,13 @@
                             <small>locked out</small>
                         }
                     </td>
-                    <td>@player.BuzzerId</td>
+                    <td>
+                        @player.BuzzerId
+                        @if (!player.Online && !Game.Ended)
+                        {
+                            <small class="offline" title="Nothing is connected with this ID. Check it, or wait for the buzzer to reconnect.">offline</small>
+                        }
+                    </td>
                     <td>@player.Score</td>
                     <td>
                         @if (betweenQuestions)
@@ -146,11 +152,11 @@ else if (!Loading)
     private sealed class NewPlayer
     {
         [Required(ErrorMessage = "Enter the buzzer's ID.")]
-        [RegularExpression(@"\s*[a-z]+-[0-9]+\s*", ErrorMessage = "A buzzer ID looks like web-01 or pico-01.")]
+        [RegularExpression(@"\s*" + GameLimits.BuzzerIdPattern + @"\s*", ErrorMessage = "A buzzer ID looks like web-01 or pico-01.")]
         public string? BuzzerId { get; set; }
 
         [Required(ErrorMessage = "Enter the player's name.")]
-        [StringLength(30, ErrorMessage = "Use at most 30 characters for the name.")]
+        [StringLength(GameLimits.MaxPlayerNameLength, ErrorMessage = "Use at most {1} characters for the name.")]
         public string? Name { get; set; }
     }
 }
