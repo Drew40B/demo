@@ -11,11 +11,12 @@ namespace QuizBuzzer.Web;
 /// <summary>Registers the services that Program.cs needs.</summary>
 public static class ServiceCollectionExtensions
 {
-    /// <summary>Adds clients for the game and auth services. Needs AddCertificates.</summary>
+    /// <summary>Adds clients for the other services. Needs AddCertificates.</summary>
     public static IServiceCollection AddServiceClients(this IServiceCollection services)
     {
         services.AddSingleton(provider => new HostService.HostServiceClient(Connect(provider, "Game:Address")));
         services.AddSingleton(provider => new UpdateService.UpdateServiceClient(Connect(provider, "Game:Address")));
+        services.AddSingleton(provider => new EmulatorService.EmulatorServiceClient(Connect(provider, "Emulator:Address")));
         services.AddSingleton(provider => new AuthService.AuthServiceClient(Connect(provider, "Auth:Address")));
 
         return services;
@@ -27,6 +28,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IGameFeed, GameFeed>();
         // Runs the same object in the background. AddHostedService<GameFeed>() would create a second one.
         services.AddHostedService(provider => (GameFeed)provider.GetRequiredService<IGameFeed>());
+        services.AddSingleton<IJoinLinks, JoinLinks>();
         // One for each open page, because each acts for the host who is signed in there.
         services.AddScoped<IHostActions, HostActions>();
 

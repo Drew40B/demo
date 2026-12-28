@@ -1,16 +1,14 @@
-@page "/buzzer"
+@page "/play/{Key}"
 @rendermode InteractiveServer
-@attribute [Authorize]
 @implements IDisposable
-@inject IBuzzerPool Pool
-@inject AuthenticationStateProvider Authentication
+@inject IEmulatedPlayers Players
 
 <PageTitle>@(_buzzer?.Id ?? "Quiz Buzzer")</PageTitle>
 <main>
     @if (_buzzer is null)
     {
         <h1>No buzzer</h1>
-        <p role="status">This buzzer went back to the pool, because it was not in a game. <a href="/">Get another</a></p>
+        <p role="status">This link does not work any more. Ask the host for a new one.</p>
     }
     else
     {
@@ -23,20 +21,18 @@
 </main>
 
 @code {
-    private BuzzerLease? _lease;
     private IEmulatedBuzzer? _buzzer;
     private bool _pressing;
 
-    protected override async Task OnInitializedAsync()
-    {
-        _lease = PlayerCookie.Read((await Authentication.GetAuthenticationStateAsync()).User);
-        if (_lease is null)
-        {
-            return;
-        }
+    /// <summary>The secret in the player's link. Whoever has it can press the buzzer.</summary>
+    [Parameter]
+    public string Key { get; set; } = "";
 
-        Pool.TakenBack += OnTakenBack;
-        _buzzer = Pool.Open(_lease);
+    protected override void OnInitialized()
+    {
+        // Listen before looking, so that a removal cannot fall between the two.
+        Players.Removed += OnRemoved;
+        _buzzer = Players.Find(Key);
         if (_buzzer is not null)
         {
             _buzzer.StateChanged += OnStateChanged;
@@ -45,11 +41,10 @@
 
     public void Dispose()
     {
-        Pool.TakenBack -= OnTakenBack;
+        Players.Removed -= OnRemoved;
         if (_buzzer is not null)
         {
             _buzzer.StateChanged -= OnStateChanged;
-            Pool.Close(_lease!);
         }
     }
 
@@ -74,18 +69,13 @@
 
     private void OnStateChanged(BuzzerState state) => _ = InvokeAsync(StateHasChanged);
 
-    private void OnTakenBack(BuzzerLease lease)
+    private void OnRemoved(string key)
     {
-        if (lease == _lease)
+        if (key == Key)
         {
             _ = InvokeAsync(() =>
             {
-                if (_buzzer is not null)
-                {
-                    _buzzer.StateChanged -= OnStateChanged;
-                    _buzzer = null;
-                }
-
+                _buzzer = null;
                 StateHasChanged();
             });
         }
@@ -93,7 +83,7 @@
 
     private static string Describe(BuzzerState state) => state switch
     {
-        { Assigned: false } => "Not in a game. Tell the host this buzzer's ID.",
+        { Assigned: false } => "You are not in a game right now.",
         { Led: true } => "You were first! Answer now.",
         { Open: true } => "Go!",
         { RoundId: not null } => "Closed for you this round.",

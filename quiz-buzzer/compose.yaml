@@ -26,7 +26,7 @@ services:
       - emulator-certificates:/certificates/emulator
       - host-account:/storage/host-account
       - web-keys:/storage/web-keys
-      - emulator-keys:/storage/emulator-keys
+      - emulator-data:/storage/emulator-data
 
   # Run by hand to set up a physical buzzer: docker compose run --rm buzzer-certificate pico-01
   buzzer-certificate:
@@ -169,9 +169,13 @@ services:
     environment:
       Auth__Address: https://auth-service:5001
       Certificates__Path: /certificates
+      Emulator__Address: https://emulator:5002
       Game__Address: https://game-service:5001
       Keys__Path: /keys
-    networks: [services, web]
+      # Where players open their links. Without a URL, it is the name in the host's address bar with this port.
+      Players__Port: ${EMULATOR_PORT:-8443}
+      Players__Url: ${PLAYERS_URL:-}
+    networks: [services, emulator, web]
     volumes:
       - web-certificates:/certificates:ro
       - web-keys:/keys
@@ -201,7 +205,8 @@ services:
     volumes:
       - gateway-certificates:/certificates:ro
 
-  # Buzzers that press by themselves whenever they are open, and a page that gives each player one: https://localhost:8443
+  # Buzzers in software. It starts with none: the host adds players on the host page, and those who play in a browser get a
+  # link to https://localhost:8443
   emulator:
     pull_policy: build
     build:
@@ -215,18 +220,18 @@ services:
     environment:
       Emulator__BrokerHost: mqtt.quizbuzzer.internal
       Emulator__CertificatesPath: /certificates
-      # The system tests use web-19 and web-20.
-      Emulator__PlayerBuzzers: web-04,web-05,web-06,web-07,web-08,web-09,web-10,web-11,web-12,web-13,web-14,web-15,web-16,web-17,web-18
-      Emulator__ScriptedBuzzers: web-01,web-02,web-03
+      Emulator__BuzzersFile: /data/buzzers.json
+      # The service opens its own two ports: 5001 for browsers, and 5002 for the web app.
+      ASPNETCORE_HTTPS_PORTS: ""
       Certificates__Path: /certificates/emulator
-      Keys__Path: /keys
+      Keys__Path: /data
     # Only from this computer unless EMULATOR_ADDRESS says otherwise, so that nothing is open to others by surprise.
     ports:
       - "${EMULATOR_ADDRESS:-127.0.0.1}:${EMULATOR_PORT:-8443}:5001"
-    networks: [mqtt]
+    networks: [mqtt, emulator]
     volumes:
       - emulator-certificates:/certificates:ro
-      - emulator-keys:/keys
+      - emulator-data:/data
     healthcheck:
       test: wget -q -O /dev/null --no-check-certificate https://localhost:5001/health
       interval: 10s
@@ -243,9 +248,10 @@ services:
     profiles: [tools]
     environment:
       Auth__Address: https://auth-service:5001
+      Emulator__Address: https://emulator:5002
       Game__Address: https://game-service:5001
       HOST_PASSWORD:
-    networks: [mqtt, services]
+    networks: [mqtt, services, emulator]
     volumes:
       - web-certificates:/certificates/web-app:ro
       - emulator-certificates:/certificates/emulator:ro
@@ -271,6 +277,9 @@ networks:
     internal: true
   # Browsers to the web app.
   web:
+  # Only the web app calls the emulator.
+  emulator:
+    internal: true
   # Calls between services.
   services:
     internal: true
@@ -286,6 +295,6 @@ volumes:
   emulator-certificates:
   host-account:
   web-keys:
-  emulator-keys:
+  emulator-data:
   mosquitto-data:
   redis-data:

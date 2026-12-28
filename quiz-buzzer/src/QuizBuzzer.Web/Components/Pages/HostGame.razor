@@ -3,6 +3,7 @@
 @attribute [Authorize]
 @inherits GamePage
 @inject IHostActions Actions
+@inject IJoinLinks Links
 @inject NavigationManager Navigation
 
 <PageTitle>Host a game</PageTitle>
@@ -37,12 +38,31 @@
         }
     </div>
 
+    @if (_shown is { } shown && !Game.Ended && Game.Players.FirstOrDefault(p => p.BuzzerId == shown.BuzzerId) is { } invited)
+    {
+        var link = Links.Create(new(Navigation.Uri), shown.Key);
+        <section class="join" aria-label="Link for @invited.Name">
+            <img src="@JoinLinks.ToQrCode(link)" alt="QR code of the link" width="180" height="180" />
+            <div>
+                <h2>Link for @invited.Name</h2>
+                <p>Scan the code, or open <a href="@link" target="_blank">@link</a></p>
+                <p class="hint">Whoever has this link can press this buzzer.</p>
+                @if (link.IsLoopback)
+                {
+                    <p class="hint">It works only on this computer. For other devices, set PLAYERS_URL, as the README explains.</p>
+                }
+                <button class="link" @onclick="() => _shown = null">Hide</button>
+            </div>
+        </section>
+    }
+
     <h2>Players</h2>
     <table>
         <thead><tr><th>Name</th><th>Buzzer</th><th>Score</th><th></th></tr></thead>
         <tbody>
             @foreach (var player in Game.Players)
             {
+                var emulated = _emulated.GetValueOrDefault(player.BuzzerId);
                 <tr @key="player.BuzzerId">
                     <td>
                         @player.Name
@@ -53,13 +73,21 @@
                     </td>
                     <td>
                         @player.BuzzerId
+                        @if (emulated is { Kind: BuzzerKind.Virtual })
+                        {
+                            <small>virtual</small>
+                        }
                         @if (!player.Online && !Game.Ended)
                         {
                             <small class="offline" title="Nothing is connected with this ID. Check it, or wait for the buzzer to reconnect.">offline</small>
                         }
                     </td>
                     <td>@player.Score</td>
-                    <td>
+                    <td class="tools">
+                        @if (emulated is { Kind: BuzzerKind.Web } && !Game.Ended)
+                        {
+                            <button class="link" disabled="@Disabled" aria-label="Show link for @player.Name" @onclick="() => _shown = emulated">Show link</button>
+                        }
                         @if (betweenQuestions)
                         {
                             <button class="link" disabled="@Disabled" aria-label="Remove @player.Name" @onclick="() => RunAsync(() => Actions.RemoveBuzzerAsync(GameId, player.BuzzerId))">Remove</button>
@@ -72,14 +100,26 @@
 
     @if (betweenQuestions)
     {
+        <h2>Add a player</h2>
         @* Text typed before the page is live would be wiped when it connects. *@
-        <EditForm Model="_newPlayer" OnValidSubmit="AddPlayerAsync" class="add">
+        <EditForm Model="_newPlayer" OnValidSubmit="AddEmulatedPlayerAsync" class="add">
             <DataAnnotationsValidator />
-            <label>Buzzer ID <InputText @bind-Value="_newPlayer.BuzzerId" placeholder="web-01" autocomplete="off" disabled="@(!RendererInfo.IsInteractive)" /></label>
             <label>Player name <InputText @bind-Value="_newPlayer.Name" autocomplete="off" disabled="@(!RendererInfo.IsInteractive)" /></label>
-            <button disabled="@Disabled">Add player</button>
+            <button disabled="@Disabled" @onclick="() => _kind = BuzzerKind.Web">Add web player</button>
+            <button disabled="@Disabled" @onclick="() => _kind = BuzzerKind.Virtual">Add virtual player</button>
             <ValidationSummary />
         </EditForm>
+        <p class="hint">A web player gets a link to a buzzer in their browser. A virtual player presses by itself.</p>
+        <details>
+            <summary>Add a physical buzzer</summary>
+            <EditForm Model="_physical" OnValidSubmit="AddPhysicalPlayerAsync" class="add">
+                <DataAnnotationsValidator />
+                <label>Buzzer ID <InputText @bind-Value="_physical.BuzzerId" placeholder="pico-01" autocomplete="off" disabled="@(!RendererInfo.IsInteractive)" /></label>
+                <label>Name <InputText @bind-Value="_physical.Name" autocomplete="off" disabled="@(!RendererInfo.IsInteractive)" /></label>
+                <button disabled="@Disabled">Add physical buzzer</button>
+                <ValidationSummary />
+            </EditForm>
+        </details>
     }
 
     @if (!Game.Ended)
@@ -105,7 +145,13 @@ else if (!Loading)
 }
 
 @code {
+    // The emulated buzzers when this page last asked, by ID.
+    private IReadOnlyDictionary<string, EmulatedBuzzerView> _emulated = new Dictionary<string, EmulatedBuzzerView>();
+    // The web player whose link is shown.
+    private EmulatedBuzzerView? _shown;
+    private BuzzerKind _kind;
     private NewPlayer _newPlayer = new();
+    private PhysicalPlayer _physical = new();
     private string? _error;
     private bool _busy;
     private bool _confirmEnd;
@@ -113,35 +159,45 @@ else if (!Loading)
     // Before the page is live, a click would be lost. While an action runs, a second click would only be refused.
     private bool Disabled => _busy || !RendererInfo.IsInteractive;
 
-    private async Task AddPlayerAsync()
+    protected override async Task OnInitializedAsync()
     {
-        var added = await RunAsync(() =>
-            Actions.AssignBuzzerAsync(GameId, _newPlayer.BuzzerId!.Trim(), _newPlayer.Name!.Trim()));
-        if (added)
-        {
-            _newPlayer = new();
-        }
+        await base.OnInitializedAsync();
+        await RunAsync(LoadEmulatedAsync);
     }
 
-    // Returns whether it worked. The page itself changes when the update arrives, not here.
-    private async Task<bool> RunAsync(Func<Task> action)
+    private async Task LoadEmulatedAsync() => _emulated = await Actions.ListEmulatedAsync();
+
+    // The button that was clicked has set the kind.
+    private Task AddEmulatedPlayerAsync() => RunAsync(async () =>
+    {
+        var buzzer = await Actions.AddEmulatedPlayerAsync(GameId, _kind, _newPlayer.Name!.Trim());
+        _newPlayer = new();
+        _shown = buzzer.Kind == BuzzerKind.Web ? buzzer : null;
+        await LoadEmulatedAsync();
+    });
+
+    private Task AddPhysicalPlayerAsync() => RunAsync(async () =>
+    {
+        await Actions.AssignBuzzerAsync(GameId, _physical.BuzzerId!.Trim(), _physical.Name!.Trim());
+        _physical = new();
+    });
+
+    // The page itself changes when the update arrives, not here.
+    private async Task RunAsync(Func<Task> action)
     {
         _busy = true;
         _error = null;
         try
         {
             await action();
-            return true;
         }
         catch (HostActionException e) when (e.MustSignIn)
         {
             Navigation.NavigateTo("/login", forceLoad: true);
-            return false;
         }
         catch (HostActionException e)
         {
             _error = e.Message;
-            return false;
         }
         finally
         {
@@ -149,14 +205,17 @@ else if (!Loading)
         }
     }
 
-    private sealed class NewPlayer
+    private class NewPlayer
     {
-        [Required(ErrorMessage = "Enter the buzzer's ID.")]
-        [RegularExpression(@"\s*" + GameLimits.BuzzerIdPattern + @"\s*", ErrorMessage = "A buzzer ID looks like web-01 or pico-01.")]
-        public string? BuzzerId { get; set; }
-
         [Required(ErrorMessage = "Enter the player's name.")]
         [StringLength(GameLimits.MaxPlayerNameLength, ErrorMessage = "Use at most {1} characters for the name.")]
         public string? Name { get; set; }
+    }
+
+    private sealed class PhysicalPlayer : NewPlayer
+    {
+        [Required(ErrorMessage = "Enter the buzzer's ID.")]
+        [RegularExpression(@"\s*" + GameLimits.BuzzerIdPattern + @"\s*", ErrorMessage = "A buzzer ID looks like pico-01.")]
+        public string? BuzzerId { get; set; }
     }
 }

@@ -17,6 +17,8 @@ results=TestResults/check
 export MQTT_PORT=0 WEB_PORT=0 EMULATOR_PORT=0
 # The default in compose.yaml, until the check replaces it.
 export HOST_PASSWORD=quiz-buzzer-demo
+# Where the test browser finds the emulator.
+export PLAYERS_URL=https://emulator:5001
 
 compose() { docker compose --project-name $project "$@"; }
 
@@ -53,6 +55,7 @@ with() {
 
 tls=(--cafile /c/ca.crt --cert /c/tls.crt --key /c/tls.key)
 web1=(--cafile /c/web-01/ca.crt --cert /c/web-01/tls.crt --key /c/web-01/tls.key)
+tls_curl=(--cacert /c/ca.crt --cert /c/tls.crt --key /c/tls.key)
 broker=(-h mqtt.quizbuzzer.internal -p 8883)
 
 pass() { echo "ok    $1"; }
@@ -157,14 +160,26 @@ check_authority() {
     pass "a browser that trusts the CA offered by the web app accepts its certificate"
 }
 
-# check_form_limit DESCRIPTION NETWORK LIMIT URL
-check_form_limit() {
+check_login_limit() {
     # The first are refused for having no form token, and the rest by the limit. Earlier checks may have used up a few.
     local codes
-    codes=$(docker run --rm --network "${project}_$2" --entrypoint sh $curl_image -c \
-        'for i in $(seq $(($1 + 2))); do curl -sk -o /dev/null -w "%{http_code} " -d x=y "$2"; done' sh "$3" "$4")
-    [[ "$codes" == "400 "*"429 429 " ]] || fail "$1: $codes"
-    pass "$1"
+    codes=$(docker run --rm --network "${project}_web" --entrypoint sh $curl_image -c \
+        'for i in $(seq 12); do curl -sk -o /dev/null -w "%{http_code} " -d x=y https://web-app:5001/login; done')
+    [[ "$codes" == "400 "*"429 429 " ]] || fail "login limit: $codes"
+    pass "the web app limits login attempts"
+}
+
+check_emulator() {
+    local call='printf "\0\0\0\0\0" | curl -sSk -o /dev/null "$@" --http2 --data-binary @- \
+        -H "content-type: application/grpc" -H "te: trailers" -w "HTTP %{http_code}"'
+    local url=quizbuzzer.emulator.v1.EmulatorService/ListBuzzers
+    local curl=(--entrypoint sh $curl_image -c "$call" sh)
+    refused "the emulator refuses a caller without a certificate" "HTTP 40[13]" \
+        with emulator web-certificates "${curl[@]}" "https://emulator:5002/$url"
+    refused "the emulator refuses another service's certificate" "HTTP 40[13]" \
+        with emulator gateway-certificates "${curl[@]}" "${tls_curl[@]}" "https://emulator:5002/$url"
+    refused "the players' port does not let anyone add buzzers" "HTTP 40[13]" \
+        with mqtt web-certificates "${curl[@]}" "${tls_curl[@]}" "https://emulator:5001/$url"
 }
 
 check_firmware() {
@@ -181,20 +196,18 @@ check_firmware() {
     pass "MicroPython connects with a physical buzzer's certificate"
 }
 
-# player COMMAND: runs a shell command as a player's browser would, with cookies that last until the check ends.
-player() {
-    docker run --rm --user 0 --network "${project}_mqtt" -v "$work/player:/player" -w /player --entrypoint sh $curl_image -c \
-        "get() { curl -skL -b cookies -c cookies \"\$@\"; }; $1"
+# add_web_player: asks the emulator for a buzzer, as the web app does, and prints the key in its link.
+add_web_player() {
+    # An empty flag, a length of two bytes, and field 1 (the kind) set to 1.
+    with emulator web-certificates --entrypoint sh $curl_image -c 'printf "\0\0\0\0\2\10\1" | curl -sS "$@" --http2 --data-binary @- \
+        -H "content-type: application/grpc" -H "te: trailers" https://emulator:5002/quizbuzzer.emulator.v1.EmulatorService/AddBuzzer' \
+        sh "${tls_curl[@]}" | grep -aoE '[0-9a-f]{32}'
 }
 
-# Prints the ID on the page of the player's buzzer.
-players_buzzer() { player 'get https://emulator:5001/buzzer' | grep -oE '<h1>web-[0-9]+' | cut -c 5-; }
-
-join_as_player() {
-    mkdir -p "$work/player"
-    player 'token=$(get https://emulator:5001/ | sed -n "s/.*name=\"__RequestVerificationToken\" value=\"\([^\"]*\).*/\1/p")
-        get -o /dev/null --data-urlencode "__RequestVerificationToken=$token" -d _handler=join https://emulator:5001/'
-    players_buzzer
+# buzzer_of KEY: prints the buzzer ID on the page that a player's link opens.
+buzzer_of() {
+    docker run --rm --network "${project}_mqtt" $curl_image -sk "https://emulator:5001/play/$1" |
+        grep -oE '<h1>web-[0-9]+' | cut -c 5-
 }
 
 # play DESCRIPTION: plays full games through the running system.
@@ -232,15 +245,16 @@ pass "the host's password can be changed"
 compose run --rm -T -e SCREENSHOTS=/screenshots -v "$work/screenshots:/screenshots" browser-tests \
     >"$work/browser.log" 2>&1 || fail "the game in a browser" "$work/browser.log"
 pass "a host runs a game from a browser, with a buzzer pressed on its page"
-buzzer=$(join_as_player) || fail "a player could not get a buzzer"
-# After the browser, which may get the same network address as these and would then be limited too.
-check_form_limit "the web app limits login attempts" web 10 https://web-app:5001/login
-check_form_limit "the emulator limits how often visitors can ask for a buzzer" mqtt 30 https://emulator:5001/
+check_emulator
+# After the browser, which may get the same network address as this and would then be limited too.
+check_login_limit
 
+key=$(add_web_player) && buzzer=$(buzzer_of "$key") || fail "a web player could not be added"
 # None of these keeps anything in memory that matters, so games can be played as soon as they are back.
 compose kill mosquitto device-gateway game-service emulator >/dev/null 2>&1 || fail "the services could not be killed"
 start "the system did not start again"
+# First, because a buzzer that is not in a game is removed after a minute.
+[ "$(buzzer_of "$key")" = "$buzzer" ] || fail "the link for $buzzer stopped working after the restart"
+pass "a player's link still works after the emulator is killed"
 play "full games can be played after the broker, gateway, game service and emulator are killed"
-[ "$(players_buzzer)" = "$buzzer" ] || fail "the player lost $buzzer in the restart"
-pass "a player keeps their buzzer when the emulator is killed"
 echo "All checks passed."

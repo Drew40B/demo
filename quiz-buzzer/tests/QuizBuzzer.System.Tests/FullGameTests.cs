@@ -66,8 +66,8 @@ public sealed class FullGameTests : IAsyncLifetime
     [Fact]
     public async Task Emulated_buzzers_play_a_full_game_from_press_to_light()
     {
-        var ann = StartBuzzer("web-19");
-        var bob = StartBuzzer("web-20");
+        var ann = StartBuzzer("web-39");
+        var bob = StartBuzzer("web-40");
         var id = (await _host.CreateGameAsync(new(), cancellationToken: _timeout.Token)).GameId;
         await AssignAsync(id, ann.Id, "Ann");
         await AssignAsync(id, bob.Id, "Bob");
@@ -101,9 +101,17 @@ public sealed class FullGameTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Scripted_buzzers_play_by_themselves()
+    public async Task Virtual_players_play_by_themselves()
     {
-        string[] players = ["web-01", "web-02", "web-03"];
+        using var channel = Connect(Environment.GetEnvironmentVariable("Emulator__Address")!);
+        var emulator = new EmulatorService.EmulatorServiceClient(channel);
+        var players = new List<string>();
+        for (var i = 0; i < 3; i++)
+        {
+            var buzzer = await emulator.AddBuzzerAsync(new() { Kind = BuzzerKind.Virtual }, cancellationToken: _timeout.Token);
+            players.Add(buzzer.BuzzerId);
+        }
+
         var id = (await _host.CreateGameAsync(new(), cancellationToken: _timeout.Token)).GameId;
         foreach (var player in players)
         {
@@ -116,7 +124,7 @@ public sealed class FullGameTests : IAsyncLifetime
         while (true)
         {
             winners.Add(await WaitForWinnerAsync(id, round));
-            if (winners.Count == players.Length)
+            if (winners.Count == players.Count)
             {
                 break;
             }
@@ -125,7 +133,7 @@ public sealed class FullGameTests : IAsyncLifetime
         }
 
         var game = await MarkAsync(id, round, Verdict.Right);
-        Assert.Equal(players, winners.Order());
+        Assert.Equal(players.Order(), winners.Order());
         Assert.Equal(winners[^1], Assert.Single(game.Players, p => p.Score == 1).BuzzerId);
         await _host.EndGameAsync(new() { GameId = id }, cancellationToken: _timeout.Token);
     }

@@ -12,6 +12,12 @@ public interface IHostActions
 
     Task AssignBuzzerAsync(string gameId, string buzzerId, string playerName);
 
+    /// <summary>Creates an emulated buzzer and adds its player. Returns the buzzer.</summary>
+    Task<EmulatedBuzzerView> AddEmulatedPlayerAsync(string gameId, BuzzerKind kind, string playerName);
+
+    /// <summary>Returns the emulated buzzers of every game, by ID.</summary>
+    Task<IReadOnlyDictionary<string, EmulatedBuzzerView>> ListEmulatedAsync();
+
     Task RemoveBuzzerAsync(string gameId, string buzzerId);
 
     Task OpenRoundAsync(string gameId);
@@ -32,7 +38,10 @@ public sealed class HostActionException(string message, bool mustSignIn = false)
 
 /// <summary>Calls the game service with the signed-in host's token. The rules are all decided there.</summary>
 public sealed partial class HostActions(
-    HostService.HostServiceClient client, AuthenticationStateProvider authentication, ILogger<HostActions> logger) : IHostActions
+    HostService.HostServiceClient client,
+    EmulatorService.EmulatorServiceClient emulator,
+    AuthenticationStateProvider authentication,
+    ILogger<HostActions> logger) : IHostActions
 {
     public Task<GameView> CreateGameAsync() =>
         CallAsync(options => client.CreateGameAsync(new(), options));
@@ -40,6 +49,22 @@ public sealed partial class HostActions(
     public Task AssignBuzzerAsync(string gameId, string buzzerId, string playerName) =>
         CallAsync(options => client.AssignBuzzerAsync(
             new() { GameId = gameId, BuzzerId = buzzerId, PlayerName = playerName }, options));
+
+    public async Task<EmulatedBuzzerView> AddEmulatedPlayerAsync(string gameId, BuzzerKind kind, string playerName)
+    {
+        var buzzer = await CallEmulatorAsync(options => emulator.AddBuzzerAsync(new() { Kind = kind }, options));
+        // If this is refused, the emulator soon removes the buzzer again, because it is in no game.
+        await AssignBuzzerAsync(gameId, buzzer.BuzzerId, playerName);
+
+        return buzzer;
+    }
+
+    public async Task<IReadOnlyDictionary<string, EmulatedBuzzerView>> ListEmulatedAsync()
+    {
+        var response = await CallEmulatorAsync(options => emulator.ListBuzzersAsync(new(), options));
+
+        return response.Buzzers.ToDictionary(buzzer => buzzer.BuzzerId);
+    }
 
     public Task RemoveBuzzerAsync(string gameId, string buzzerId) =>
         CallAsync(options => client.RemoveBuzzerAsync(new() { GameId = gameId, BuzzerId = buzzerId }, options));
@@ -74,6 +99,21 @@ public sealed partial class HostActions(
         {
             LogFailed(e.Status);
             throw new HostActionException(Describe(e));
+        }
+    }
+
+    private async Task<T> CallEmulatorAsync<T>(Func<CallOptions, AsyncUnaryCall<T>> call)
+    {
+        try
+        {
+            return await call(new(deadline: DateTime.UtcNow.AddSeconds(5)));
+        }
+        catch (RpcException e)
+        {
+            LogFailed(e.Status);
+            throw new HostActionException(e.StatusCode == StatusCode.ResourceExhausted
+                ? "Every web and virtual buzzer is in use. End a game that has finished, then wait a minute."
+                : "The buzzer emulator cannot be reached right now. Please try again.");
         }
     }
 

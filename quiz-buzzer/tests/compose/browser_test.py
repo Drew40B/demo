@@ -37,20 +37,22 @@ def sign_in(page, password):
     page.get_by_role("button", name="Sign in").click()
 
 
-def add_player(page, buzzer, name):
-    page.get_by_label("Buzzer ID").fill(buzzer)
-    page.get_by_label("Player name").fill(name)
-    page.get_by_role("button", name="Add player").click()
-    expect(page.get_by_role("cell", name=name, exact=True)).to_be_visible()
+def add_web_player(host, name):
+    """Adds a player on the host page, and returns the link that opens their buzzer."""
+    host.get_by_label("Player name").fill(name)
+    host.get_by_role("button", name="Add web player").click()
+    panel = host.get_by_role("region", name=f"Link for {name}")
+    expect(panel.get_by_role("img", name="QR code")).to_be_visible()
+    return panel.get_by_role("link").get_attribute("href")
 
 
-def join(browser, **options):
-    """Opens the buzzer page as a new player, and returns the page and the ID of the player's own buzzer."""
-    page = open_page(browser, EMULATOR, **options)
-    page.get_by_role("button", name="Get a buzzer").click()
-    expect(page).to_have_url(f"{EMULATOR}/buzzer")
-    expect(page.get_by_text("Not in a game.")).to_be_visible()
-    return page, page.get_by_role("heading").inner_text()
+def add_physical_buzzer(host, buzzer, name):
+    # The section closes when the page is drawn for another game, but stays open otherwise.
+    if not host.get_by_label("Buzzer ID").is_visible():
+        host.get_by_text("Add a physical buzzer").click()
+    host.get_by_label("Buzzer ID").fill(buzzer)
+    host.get_by_label("Name", exact=True).fill(name)
+    host.get_by_role("button", name="Add physical buzzer").click()
 
 
 def play(browser):
@@ -75,34 +77,40 @@ def play(browser):
     host.wait_for_url("**/host/games/*")
     game_id = host.url.rsplit("/", 1)[1]
 
-    # Each player gets a buzzer of their own, and keeps it when they come back. Ann has a phone-sized window.
-    ann, ann_id = join(browser, viewport={"width": 390, "height": 800})
-    bob, bob_id = join(browser)
-    assert ann_id != bob_id
-    ann.goto(EMULATOR)
-    expect(ann.get_by_role("heading", name=ann_id)).to_be_visible()
-    # Scripts in the page must not be able to read whose buzzer it is.
-    assert ann.evaluate("document.cookie") == ""
-    # Without a buzzer, there is nothing to press.
-    stranger = open_page(browser, f"{EMULATOR}/buzzer")
-    expect(stranger.get_by_role("button", name="Get a buzzer")).to_be_visible()
-    screenshot(stranger, "join")
-
-    add_player(host, ann_id, "Ann")
-    add_player(host, bob_id, "Bob")
+    # Each web player gets a link to a buzzer of their own. Ann has a phone-sized window.
+    ann_link = add_web_player(host, "Ann")
+    screenshot(host, "host-link")
+    bob_link = add_web_player(host, "Bob")
+    assert ann_link.startswith(f"{EMULATOR}/play/") and ann_link != bob_link
     expect(home.get_by_role("link", name="Ann, Bob")).to_be_visible()
-    host.get_by_label("Buzzer ID").fill(ann_id)
-    host.get_by_label("Player name").fill("Cat")
-    host.get_by_role("button", name="Add player").click()
-    expect(host.get_by_role("alert")).to_have_text("That buzzer is already in a game.")
+    ann = open_page(browser, ann_link, viewport={"width": 390, "height": 800})
+    bob = open_page(browser, bob_link)
+    expect(ann.get_by_text("Waiting for the next question.")).to_be_visible()
+    ann_id = ann.get_by_role("heading").inner_text()
+    # The host can find a link again later, also after opening the page anew.
+    host.reload()
+    host.get_by_role("button", name="Show link for Ann").click()
+    expect(host.get_by_role("region", name="Link for Ann").get_by_role("link")).to_have_attribute("href", ann_link)
+    host.get_by_role("button", name="Hide").click()
+    stranger = open_page(browser, f"{EMULATOR}/play/guess")
+    expect(stranger.get_by_text("This link does not work any more.")).to_be_visible()
+
+    # A virtual player needs no link. It would press by itself, so it leaves before the first question.
+    host.get_by_label("Player name").fill("Robo")
+    host.get_by_role("button", name="Add virtual player").click()
+    expect(host.get_by_role("row", name="Robo")).to_contain_text("virtual")
+    expect(host.get_by_role("button", name="Show link for Robo")).to_have_count(0)
+    host.get_by_role("button", name="Remove Robo").click()
 
     # The host sees when nothing is connected with an ID.
     expect(host.get_by_text("offline")).to_have_count(0)
-    add_player(host, "web-99", "Dan")
+    add_physical_buzzer(host, "pico-99", "Dan")
     expect(host.get_by_role("row", name="Dan")).to_contain_text("offline")
     screenshot(host, "host-offline")
     host.get_by_role("button", name="Remove Dan").click()
     expect(host.get_by_text("offline")).to_have_count(0)
+    add_physical_buzzer(host, ann_id, "Cat")
+    expect(host.get_by_role("alert")).to_have_text("That buzzer is already in a game.")
 
     # Watching needs no login. A phone-sized window.
     viewer = open_page(browser, f"{WEB}/games/{game_id}", viewport={"width": 390, "height": 800})
@@ -136,7 +144,7 @@ def play(browser):
     host.get_by_role("button", name="Yes, end it").click()
     expect(viewer.get_by_text("Final scores")).to_be_visible()
     expect(home.get_by_text("No game is being played right now.")).to_be_visible()
-    expect(ann.get_by_text("Not in a game.")).to_be_visible()
+    expect(ann.get_by_text("You are not in a game right now.")).to_be_visible()
 
     # The scores can still be opened afterwards, but an unknown game cannot.
     viewer.reload()

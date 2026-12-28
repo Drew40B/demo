@@ -1,47 +1,7 @@
 @page "/"
-@attribute [EnableRateLimiting(BrowserSecurityExtensions.FormRateLimit)]
-@inject IBuzzerPool Pool
-@inject NavigationManager Navigation
 
 <PageTitle>Quiz Buzzer</PageTitle>
 <main>
-    <h1>Join the quiz</h1>
-    <p>You get a buzzer of your own. Tell the host its ID.</p>
-    @if (_full)
-    {
-        <p role="alert">Every buzzer is in use right now. Please try again in a few minutes.</p>
-    }
-    <form method="post" @formname="join" @onsubmit="JoinAsync">
-        <AntiforgeryToken />
-        <button class="choice">Get a buzzer</button>
-    </form>
+    <h1>Quiz Buzzer</h1>
+    <p>To play, open the link that the host gives you.</p>
 </main>
-
-@code {
-    private bool _full;
-
-    // Not interactive, because only an ordinary request can set a cookie.
-    [CascadingParameter]
-    private HttpContext Context { get; set; } = null!;
-
-    protected override void OnInitialized()
-    {
-        if (HttpMethods.IsGet(Context.Request.Method)
-            && PlayerCookie.Read(Context.User) is { } lease && Pool.IsValid(lease))
-        {
-            Navigation.NavigateTo("/buzzer");
-        }
-    }
-
-    private async Task JoinAsync()
-    {
-        if (Pool.Take(PlayerCookie.Read(Context.User)) is not { } lease)
-        {
-            _full = true;
-            return;
-        }
-
-        await PlayerCookie.WriteAsync(Context, lease);
-        Navigation.NavigateTo("/buzzer");
-    }
-}

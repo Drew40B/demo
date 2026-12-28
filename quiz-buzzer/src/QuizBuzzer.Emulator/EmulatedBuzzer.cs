@@ -31,6 +31,9 @@ public interface IEmulatedBuzzer : IAsyncDisposable
 /// <summary>Creates emulated buzzers.</summary>
 public interface IEmulatedBuzzerFactory
 {
+    /// <summary>The IDs that have a certificate, in order. This is the most buzzers that there can be.</summary>
+    IReadOnlyList<string> Ids { get; }
+
     /// <summary>Creates the buzzer with this ID, which must have a certificate.</summary>
     IEmulatedBuzzer Create(string buzzerId);
 }
@@ -39,6 +42,14 @@ public interface IEmulatedBuzzerFactory
 public sealed class EmulatedBuzzerFactory(IOptions<EmulatorSettings> settings, ILoggerFactory loggers)
     : IEmulatedBuzzerFactory
 {
+    // The folder also holds the emulator's own certificate.
+    public IReadOnlyList<string> Ids { get; } =
+    [
+        .. Directory.EnumerateDirectories(settings.Value.CertificatesPath, "web-*")
+            .Select(folder => Path.GetFileName(folder)!)
+            .Order(StringComparer.Ordinal),
+    ];
+
     public IEmulatedBuzzer Create(string buzzerId)
     {
         var certificates = ServiceCertificates.Load(Path.Combine(settings.Value.CertificatesPath, buzzerId));
