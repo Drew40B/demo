@@ -1,12 +1,12 @@
 // The game service's API. Client and server code is generated from this file during the build.
 //
-// It is split into three services because each has different callers: only the device gateway submits
-// presses, and only a host controls games.
+// It is split into services by caller: only the device gateway submits presses and reports buzzers, and only a host
+// controls games.
 //
 // Errors:
 //   PERMISSION_DENIED    The caller has no valid certificate, may not use this operation, or no host is signed in.
 //   UNAUTHENTICATED      The same, for a host action with neither a valid certificate nor a signed-in host.
-//   INVALID_ARGUMENT     A required value is missing.
+//   INVALID_ARGUMENT     A required value is missing, too long or in the wrong format.
 //   NOT_FOUND            The game does not exist or has expired.
 //   FAILED_PRECONDITION  The rules do not allow the action now.
 //   UNAVAILABLE          Redis cannot be reached or the service is stopping. Try again.
@@ -23,6 +23,12 @@ option csharp_namespace = "QuizBuzzer.Contracts";
 service PressService {
   // A rejected press is a normal outcome, not an error.
   rpc SubmitPress(SubmitPressRequest) returns (SubmitPressResponse);
+}
+
+// Used by the device gateway.
+service BuzzerService {
+  // Says whether a buzzer is connected, so that the host can see it. Repeating a report does no harm.
+  rpc ReportStatus(ReportStatusRequest) returns (ReportStatusResponse);
 }
 
 // Used by the web app on behalf of a host. Every action returns the game as it is afterwards.
@@ -75,11 +81,20 @@ enum PressOutcome {
   PRESS_OUTCOME_NOT_ASSIGNED = 5;
 }
 
+message ReportStatusRequest {
+  string buzzer_id = 1;
+  bool online = 2;
+}
+
+message ReportStatusResponse {}
+
 message CreateGameRequest {}
 
 message AssignBuzzerRequest {
   string game_id = 1;
+  // Letters, a hyphen and digits, such as web-01.
   string buzzer_id = 2;
+  // At most 30 characters.
   string player_name = 3;
 }
 
@@ -179,4 +194,6 @@ message PlayerView {
   bool locked_out = 4;
   // Whether a press from this player would be accepted now.
   bool open = 5;
+  // Whether the buzzer is connected. False for an ID that does not exist.
+  bool online = 6;
 }

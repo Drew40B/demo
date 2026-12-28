@@ -1,7 +1,5 @@
-using System.Threading.RateLimiting;
 using Grpc.Net.Client;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.DataProtection;
 using QuizBuzzer.Certificates;
 using QuizBuzzer.Contracts;
 using QuizBuzzer.Hosting;
@@ -13,11 +11,12 @@ namespace QuizBuzzer.Web;
 /// <summary>Registers the services that Program.cs needs.</summary>
 public static class ServiceCollectionExtensions
 {
-    /// <summary>Adds clients for the game and auth services. Needs AddCertificates.</summary>
+    /// <summary>Adds clients for the other services. Needs AddCertificates.</summary>
     public static IServiceCollection AddServiceClients(this IServiceCollection services)
     {
         services.AddSingleton(provider => new HostService.HostServiceClient(Connect(provider, "Game:Address")));
         services.AddSingleton(provider => new UpdateService.UpdateServiceClient(Connect(provider, "Game:Address")));
+        services.AddSingleton(provider => new EmulatorService.EmulatorServiceClient(Connect(provider, "Emulator:Address")));
         services.AddSingleton(provider => new AuthService.AuthServiceClient(Connect(provider, "Auth:Address")));
 
         return services;
@@ -29,6 +28,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IGameFeed, GameFeed>();
         // Runs the same object in the background. AddHostedService<GameFeed>() would create a second one.
         services.AddHostedService(provider => (GameFeed)provider.GetRequiredService<IGameFeed>());
+        services.AddSingleton<IJoinLinks, JoinLinks>();
         // One for each open page, because each acts for the host who is signed in there.
         services.AddScoped<IHostActions, HostActions>();
 
@@ -59,23 +59,9 @@ public static class ServiceCollectionExtensions
             options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
         });
 
-        // Kept on persistent storage, so that a restart does not sign the host out.
-        services.AddDataProtection().SetApplicationName("quiz-buzzer-web");
-        services.AddOptions<Microsoft.AspNetCore.DataProtection.KeyManagement.KeyManagementOptions>()
-            .Configure<IConfiguration, ILoggerFactory>((options, configuration, loggers) =>
-                options.XmlRepository = new Microsoft.AspNetCore.DataProtection.Repositories.FileSystemXmlRepository(
-                    new DirectoryInfo(configuration.GetRequired("Keys:Path")), loggers));
-
-        // Slows down guessing. Only attempts count, not opening the login page.
-        services.AddRateLimiter(options =>
-        {
-            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            options.AddPolicy(LoginRateLimit.Policy, LoginRateLimit.GetPartition);
-            // Without a message, the "not found" page would be shown instead.
-            options.OnRejected = async (context, cancellationToken) =>
-                await context.HttpContext.Response.WriteAsync(
-                    "Too many attempts. Wait a minute, then go back and try again.", cancellationToken);
-        });
+        services.AddStoredKeys("quiz-buzzer-web");
+        // Slows down guessing.
+        services.AddFormRateLimit(attemptsPerMinute: 10);
 
         return services;
     }

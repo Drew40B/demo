@@ -6,6 +6,7 @@
   </ItemGroup>
   <ItemGroup>
     <Protobuf Include="auth.proto" GrpcServices="Both" />
+    <Protobuf Include="emulator.proto" GrpcServices="Both" />
     <Protobuf Include="game.proto" GrpcServices="Both" />
   </ItemGroup>
 </Project>

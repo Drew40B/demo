@@ -10,5 +10,6 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Presses/ClaimRound.lua" LogicalName="ClaimRound.lua" />
+    <EmbeddedResource Include="Storage/SetOnline.lua" LogicalName="SetOnline.lua" />
   </ItemGroup>
 </Project>

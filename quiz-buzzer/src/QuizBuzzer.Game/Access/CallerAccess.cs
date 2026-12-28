@@ -11,6 +11,7 @@ namespace QuizBuzzer.Game.Access;
 public static class CallerAccess
 {
     public const string SubmitPresses = nameof(SubmitPresses);
+    public const string ReportBuzzers = nameof(ReportBuzzers);
     public const string ControlGames = nameof(ControlGames);
     public const string WatchGames = nameof(WatchGames);
 
@@ -37,6 +38,7 @@ public static class CallerAccess
 
         services.AddAuthorizationBuilder()
             .AddPolicy(SubmitPresses, policy => policy.RequireCaller(ServiceNames.DeviceGateway))
+            .AddPolicy(ReportBuzzers, policy => policy.RequireCaller(ServiceNames.DeviceGateway))
             .AddPolicy(WatchGames, policy => policy.RequireCaller(ServiceNames.DeviceGateway, ServiceNames.WebApp))
             // Needs both: the web app's certificate and a token from a host who logged in there.
             .AddPolicy(ControlGames, policy => policy

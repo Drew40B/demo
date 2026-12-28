@@ -17,7 +17,7 @@ public sealed class GameApiTests : IAsyncLifetime
     private readonly GameServer _second;
 
     // Unique to each test, because tests share one Redis.
-    private readonly string _prefix = Guid.NewGuid().ToString("N");
+    private readonly string _prefix = string.Concat(Enumerable.Range(0, 12).Select(_ => (char)Random.Shared.Next('a', 'z' + 1)));
 
     // Stops a test that waits for an update that never comes.
     private readonly CancellationTokenSource _timeout =
@@ -217,8 +217,52 @@ public sealed class GameApiTests : IAsyncLifetime
         await AssertRefusedAsync(StatusCode.InvalidArgument, null, () => AssignAsync(id, "b", " "));
     }
 
-    // Turns a short name such as "a" into a buzzer ID that no other test uses.
-    private string Buzzer(string name) => $"{_prefix}-{name}";
+    [Theory]
+    [InlineData("web-01", "123456789012345678901234567890", true)]
+    [InlineData("web-01", "1234567890123456789012345678901", false)]
+    [InlineData("web-01\n", "Ann", false)]
+    [InlineData("web", "Ann", false)]
+    [InlineData("WEB-01", "Ann", false)]
+    [InlineData("web-01:players", "Ann", false)]
+    [InlineData("web-1234567", "Ann", false)]
+    public async Task Buzzer_ids_and_names_are_checked(string buzzerId, string playerName, bool valid)
+    {
+        // Unknown on purpose, so that a valid request is refused for that reason and leaves nothing behind.
+        var request = new AssignBuzzerRequest { GameId = "missing", BuzzerId = buzzerId, PlayerName = playerName };
+
+        var error = await Assert.ThrowsAsync<RpcException>(
+            async () => await _first.Host.AssignBuzzerAsync(request, cancellationToken: _timeout.Token));
+
+        Assert.Equal(valid ? StatusCode.NotFound : StatusCode.InvalidArgument, error.StatusCode);
+    }
+
+    [Fact]
+    public async Task Everyone_following_a_game_sees_which_buzzers_are_online()
+    {
+        await ReportAsync("a", true);
+        var id = await NewGameAsync("a", "b");
+        Assert.Equal([true, false], (await GetGameAsync(id)).Players.Select(p => p.Online));
+
+        using var watch = WatchAllGames(_second);
+        await NextAsync(watch);
+        await ReportAsync("b", true);
+        Assert.Equal([true, true], (await NextOfAsync(watch, id)).Players.Select(p => p.Online));
+        await ReportAsync("a", false);
+        var latest = await NextOfAsync(watch, id);
+        Assert.Equal([false, true], latest.Players.Select(p => p.Online));
+
+        // Repeating a status is not a change.
+        await ReportAsync("a", false);
+        Assert.Equal(latest.Version, (await GetGameAsync(id)).Version);
+
+        // An ended game must not change, or it could outlive its 24 hours.
+        var final = await EndGameAsync(id);
+        await ReportAsync("a", true);
+        Assert.Equal(final.Version, (await GetGameAsync(id)).Version);
+    }
+
+    // Turns a one-letter name into a buzzer ID that no other test uses, such as xyz-097 for "a".
+    private string Buzzer(string name) => $"{_prefix}-{(int)name[0]:000}";
 
     private async Task<string> NewGameAsync(params string[] names)
     {
@@ -248,6 +292,9 @@ public sealed class GameApiTests : IAsyncLifetime
     private async Task<PressOutcome> PressAsync(string name, string roundId) =>
         (await _first.Presses.SubmitPressAsync(
             new() { BuzzerId = Buzzer(name), RoundId = roundId, ReactionMs = 200 }, cancellationToken: _timeout.Token)).Outcome;
+
+    private async Task ReportAsync(string name, bool online) => await _first.Buzzers.ReportStatusAsync(
+        new() { BuzzerId = Buzzer(name), Online = online }, cancellationToken: _timeout.Token);
 
     // From the copy that did not make the changes.
     private async Task<GameView> GetGameAsync(string gameId) =>

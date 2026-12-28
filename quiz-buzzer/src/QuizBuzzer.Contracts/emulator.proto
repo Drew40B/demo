@@ -1,0 +1,41 @@
+// The emulator's API. Used by the web app on behalf of a host, to add players who have no physical buzzer.
+//
+// There is no call for removing a buzzer. The emulator does that by itself, soon after the buzzer has left its game.
+
+syntax = "proto3";
+
+package quizbuzzer.emulator.v1;
+
+option csharp_namespace = "QuizBuzzer.Contracts";
+
+service EmulatorService {
+  // Creates a buzzer and connects it. It must be assigned to a game within a minute, or it is removed again.
+  // RESOURCE_EXHAUSTED means that every emulated buzzer is in use.
+  rpc AddBuzzer(AddBuzzerRequest) returns (EmulatedBuzzerView);
+  rpc ListBuzzers(ListBuzzersRequest) returns (ListBuzzersResponse);
+}
+
+enum BuzzerKind {
+  BUZZER_KIND_UNSPECIFIED = 0;
+  // Pressed by a person, on the page that their link opens.
+  BUZZER_KIND_WEB = 1;
+  // Presses by itself.
+  BUZZER_KIND_VIRTUAL = 2;
+}
+
+message AddBuzzerRequest {
+  BuzzerKind kind = 1;
+}
+
+message ListBuzzersRequest {}
+
+message ListBuzzersResponse {
+  repeated EmulatedBuzzerView buzzers = 1;
+}
+
+message EmulatedBuzzerView {
+  string buzzer_id = 1;
+  BuzzerKind kind = 2;
+  // Whoever knows this can press the buzzer, at /play/{key} on the emulator's page. Empty for a virtual buzzer.
+  string key = 3;
+}

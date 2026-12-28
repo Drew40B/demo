@@ -13,13 +13,13 @@ public sealed class HostApi(IGameActions actions) : HostService.HostServiceBase
     public override async Task<GameView> AssignBuzzer(AssignBuzzerRequest request, ServerCallContext context) =>
         (await actions.AssignBuzzerAsync(
             Require(request.GameId, "game_id"),
-            Require(request.BuzzerId, "buzzer_id"),
-            Require(request.PlayerName, "player_name"))).ToView();
+            RequireBuzzerId(request.BuzzerId),
+            RequirePlayerName(request.PlayerName))).ToView();
 
     public override async Task<GameView> RemoveBuzzer(RemoveBuzzerRequest request, ServerCallContext context) =>
         (await actions.RemoveBuzzerAsync(
             Require(request.GameId, "game_id"),
-            Require(request.BuzzerId, "buzzer_id"))).ToView();
+            RequireBuzzerId(request.BuzzerId))).ToView();
 
     public override async Task<GameView> OpenRound(OpenRoundRequest request, ServerCallContext context) =>
         (await actions.OpenRoundAsync(Require(request.GameId, "game_id"))).ToView();

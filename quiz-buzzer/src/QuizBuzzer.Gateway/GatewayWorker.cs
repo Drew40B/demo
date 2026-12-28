@@ -7,7 +7,8 @@ namespace QuizBuzzer.Gateway;
 /// <code>
 /// press:   broker -> PressForwarder -> game service
 /// state:   game service -> GameListener -> StatePublisher -> broker
-/// status:  broker -> StatePublisher, which replies with that buzzer's state
+/// status:  broker -> StatusReporter -> game service
+///          broker -> StatePublisher, which replies with that buzzer's state
 /// </code>
 /// Nothing here is saved. After a restart, everything comes from the game service and the broker again.
 /// </remarks>
@@ -15,6 +16,7 @@ public sealed partial class GatewayWorker(
     IBrokerConnection broker,
     IPressForwarder presses,
     IStatePublisher states,
+    IStatusReporter statuses,
     IGameListener games,
     ILogger<GatewayWorker> logger) : BackgroundService
 {
@@ -26,6 +28,7 @@ public sealed partial class GatewayWorker(
             broker.RunAsync(OnMessage, states.OnBrokerConnected, stopAll.Token),
             presses.RunAsync(stopAll.Token),
             states.RunAsync(stopAll.Token),
+            statuses.RunAsync(stopAll.Token),
             games.RunAsync(stopAll.Token),
         ];
 
@@ -46,6 +49,7 @@ public sealed partial class GatewayWorker(
                 break;
             case "status":
                 LogStatus(buzzerId, message.Text);
+                statuses.OnStatus(buzzerId, message.Text == BuzzerStatus.Online);
                 if (message.Text == BuzzerStatus.Online)
                 {
                     states.OnBuzzerOnline(buzzerId);

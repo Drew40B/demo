@@ -43,6 +43,7 @@ public static class ServiceCollectionExtensions
             return GrpcChannel.ForAddress(address, new() { HttpHandler = handler });
         });
         services.AddSingleton(provider => new PressService.PressServiceClient(provider.GetRequiredService<GrpcChannel>()));
+        services.AddSingleton(provider => new BuzzerService.BuzzerServiceClient(provider.GetRequiredService<GrpcChannel>()));
         services.AddSingleton(provider => new UpdateService.UpdateServiceClient(provider.GetRequiredService<GrpcChannel>()));
 
         return services;
@@ -53,6 +54,7 @@ public static class ServiceCollectionExtensions
     {
         services.AddSingleton<IPressForwarder, PressForwarder>();
         services.AddSingleton<IStatePublisher, StatePublisher>();
+        services.AddSingleton<IStatusReporter, StatusReporter>();
         services.AddSingleton<IGameListener, GameListener>();
         services.AddHostedService<GatewayWorker>();
 

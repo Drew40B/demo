@@ -26,6 +26,9 @@ public interface IGameStore
     /// <param name="gameId">The game to change.</param>
     /// <param name="change">Returns the new state. It can run more than once, so it must have no side effects.</param>
     Task<GameState> UpdateAsync(string gameId, Func<GameState, GameState> change);
+
+    /// <summary>Records whether a buzzer is connected. If that is news, it counts as a change to its game.</summary>
+    Task SetOnlineAsync(string buzzerId, bool online);
 }
 
 /// <summary>Loads and saves games in Redis. Nothing is kept in memory between calls.</summary>
@@ -42,6 +45,8 @@ public sealed partial class GameStore(IConnectionMultiplexer redis, ILogger<Game
 
     // Conflicts are rare, so reaching this limit means that something is wrong.
     private const int MaxAttempts = 10;
+
+    private static readonly string SetOnlineScript = RedisScripts.Read("SetOnline.lua");
 
     private readonly IDatabase _db = redis.GetDatabase();
 
@@ -73,6 +78,7 @@ public sealed partial class GameStore(IConnectionMultiplexer redis, ILogger<Game
         var playersRead = transaction.HashGetAllAsync(keys.Players);
         var scoresRead = transaction.HashGetAllAsync(keys.Scores);
         var lockoutsRead = transaction.SetMembersAsync(keys.Lockouts);
+        var onlineRead = transaction.SetMembersAsync(GameKeys.OnlineBuzzers);
         await transaction.ExecuteAsync();
 
         // Redis has no empty hashes, so no fields means no game.
@@ -97,6 +103,7 @@ public sealed partial class GameStore(IConnectionMultiplexer redis, ILogger<Game
             Ended = (bool)fields[GameFields.Ended],
             Round = ReadRound(fields),
             Players = players.ToImmutableSortedDictionary(p => p.BuzzerId, p => p, StringComparer.Ordinal),
+            OnlineBuzzers = (await onlineRead).Select(id => id.ToString()).ToHashSet(),
         };
     }
 
@@ -135,6 +142,11 @@ public sealed partial class GameStore(IConnectionMultiplexer redis, ILogger<Game
 
         throw new InvalidOperationException($"Game {gameId} kept changing; gave up after {MaxAttempts} attempts.");
     }
+
+    public Task SetOnlineAsync(string buzzerId, bool online) => _db.ScriptEvaluateAsync(
+        SetOnlineScript,
+        [GameKeys.OnlineBuzzers, GameKeys.Buzzer(buzzerId)],
+        [buzzerId, online ? 1 : 0, GameKeys.Changes.ToString()]);
 
     // Commands in a transaction complete only when it executes, so their tasks are not awaited here.
     private static void QueueSave(ITransaction transaction, GameState? before, GameState after)

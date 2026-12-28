@@ -8,9 +8,7 @@
 body { margin: 0; background: var(--page); color: var(--text); font: 1.125rem/1.5 system-ui, sans-serif; }
 main { display: flex; flex-direction: column; align-items: center; gap: 1.5rem; padding: 2rem 1rem; text-align: center; }
 h1 { margin: 0; font-size: 2rem; }
-a { color: inherit; }
-
-.choice { width: min(20rem, 100%); padding: 1rem; border: 1px solid var(--line); border-radius: 0.5rem; box-sizing: border-box; }
+p { margin: 0; }
 
 .light { width: 3rem; height: 3rem; border-radius: 50%; background: var(--line); }
 .light.on { background: #ffd54a; box-shadow: 0 0 2.5rem 0.75rem #ffd54a; }

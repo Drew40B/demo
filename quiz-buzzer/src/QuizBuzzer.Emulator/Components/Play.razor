@@ -1,0 +1,92 @@
+@page "/play/{Key}"
+@rendermode InteractiveServer
+@implements IDisposable
+@inject IEmulatedPlayers Players
+
+<PageTitle>@(_buzzer?.Id ?? "Quiz Buzzer")</PageTitle>
+<main>
+    @if (_buzzer is null)
+    {
+        <h1>No buzzer</h1>
+        <p role="status">This link does not work any more. Ask the host for a new one.</p>
+    }
+    else
+    {
+        var state = _buzzer.State;
+        <h1>@_buzzer.Id</h1>
+        <div class="light @(state.Led ? "on" : "")" role="img" aria-label="@(state.Led ? "Light on" : "Light off")"></div>
+        <button class="buzzer" disabled="@(!state.Open || !RendererInfo.IsInteractive)" @onclick="PressAsync">Buzz</button>
+        <p role="status">@Describe(state)</p>
+    }
+</main>
+
+@code {
+    private IEmulatedBuzzer? _buzzer;
+    private bool _pressing;
+
+    /// <summary>The secret in the player's link. Whoever has it can press the buzzer.</summary>
+    [Parameter]
+    public string Key { get; set; } = "";
+
+    protected override void OnInitialized()
+    {
+        // Listen before looking, so that a removal cannot fall between the two.
+        Players.Removed += OnRemoved;
+        _buzzer = Players.Find(Key);
+        if (_buzzer is not null)
+        {
+            _buzzer.StateChanged += OnStateChanged;
+        }
+    }
+
+    public void Dispose()
+    {
+        Players.Removed -= OnRemoved;
+        if (_buzzer is not null)
+        {
+            _buzzer.StateChanged -= OnStateChanged;
+        }
+    }
+
+    // A second click while the first is being sent would do nothing.
+    private async Task PressAsync()
+    {
+        if (_pressing || _buzzer is null)
+        {
+            return;
+        }
+
+        _pressing = true;
+        try
+        {
+            await _buzzer.PressAsync();
+        }
+        finally
+        {
+            _pressing = false;
+        }
+    }
+
+    private void OnStateChanged(BuzzerState state) => _ = InvokeAsync(StateHasChanged);
+
+    private void OnRemoved(string key)
+    {
+        if (key == Key)
+        {
+            _ = InvokeAsync(() =>
+            {
+                _buzzer = null;
+                StateHasChanged();
+            });
+        }
+    }
+
+    private static string Describe(BuzzerState state) => state switch
+    {
+        { Assigned: false } => "You are not in a game right now.",
+        { Led: true } => "You were first! Answer now.",
+        { Open: true } => "Go!",
+        { RoundId: not null } => "Closed for you this round.",
+        _ => "Waiting for the next question.",
+    };
+}

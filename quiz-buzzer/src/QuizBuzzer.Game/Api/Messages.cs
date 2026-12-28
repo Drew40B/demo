@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Grpc.Core;
 using QuizBuzzer.Contracts;
 using QuizBuzzer.Game.Presses;
@@ -7,8 +8,11 @@ namespace QuizBuzzer.Game.Api;
 
 /// <summary>Converts between the game's own types and the messages in game.proto.</summary>
 /// <remarks>They are separate so that the rules can change without breaking clients.</remarks>
-public static class Messages
+public static partial class Messages
 {
+    // Game and round IDs have 36 characters.
+    private const int MaxIdLength = 64;
+
     public static GameView ToView(this GameState game) => new()
     {
         GameId = game.Id,
@@ -42,12 +46,20 @@ public static class Messages
         _ => throw new ArgumentOutOfRangeException(nameof(violation), violation, null),
     };
 
-    /// <summary>Returns a value from a request, or refuses the request if the value is missing.</summary>
+    /// <summary>Returns an ID from a request, or refuses the request if it is missing or too long.</summary>
     /// <remarks>In gRPC, a text field that was not set arrives as an empty string.</remarks>
-    public static string Require(string value, string field) =>
-        string.IsNullOrWhiteSpace(value) ? throw Invalid(field) : value;
+    public static string Require(string value, string field, int maxLength = MaxIdLength) =>
+        string.IsNullOrWhiteSpace(value) || value.Length > maxLength ? throw Invalid(field) : value;
 
-    /// <summary>The error for a missing or unknown value.</summary>
+    /// <summary>Returns a buzzer ID, or refuses the request if it does not look like one.</summary>
+    public static string RequireBuzzerId(string value) =>
+        BuzzerId().IsMatch(value) ? value : throw Invalid("buzzer_id");
+
+    /// <summary>Returns a player's name, or refuses the request if it is missing or too long.</summary>
+    public static string RequirePlayerName(string value) =>
+        Require(value, "player_name", GameLimits.MaxPlayerNameLength);
+
+    /// <summary>The error for a missing or invalid value.</summary>
     public static RpcException Invalid(string field) =>
         new(new Status(StatusCode.InvalidArgument, $"A valid {field} is required."));
 
@@ -66,5 +78,9 @@ public static class Messages
         Score = player.Score,
         LockedOut = player.LockedOut,
         Open = game.IsOpenFor(player),
+        Online = game.OnlineBuzzers.Contains(player.BuzzerId),
     };
+
+    [GeneratedRegex($@"\A{GameLimits.BuzzerIdPattern}\z")]
+    private static partial Regex BuzzerId();
 }

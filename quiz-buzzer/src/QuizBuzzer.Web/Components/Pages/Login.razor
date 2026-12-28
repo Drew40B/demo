@@ -1,5 +1,5 @@
 @page "/login"
-@attribute [EnableRateLimiting(LoginRateLimit.Policy)]
+@attribute [EnableRateLimiting(BrowserSecurityExtensions.FormRateLimit)]
 @inject IHostLogin HostLogin
 @inject NavigationManager Navigation
 

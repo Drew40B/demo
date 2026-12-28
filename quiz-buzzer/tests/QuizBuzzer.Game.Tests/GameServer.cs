@@ -27,11 +27,14 @@ public sealed class GameServer : IAsyncDisposable
         var gateway = Connect(TestCertificates.Trusted.Issue("device-gateway"));
         var web = Connect(TestCertificates.Trusted.Issue("web-app"));
         Presses = new(gateway);
+        Buzzers = new(gateway);
         Host = new(web.Intercept(AddToken));
         Updates = new(web);
     }
 
     public PressService.PressServiceClient Presses { get; }
+
+    public BuzzerService.BuzzerServiceClient Buzzers { get; }
 
     public HostService.HostServiceClient Host { get; }
 

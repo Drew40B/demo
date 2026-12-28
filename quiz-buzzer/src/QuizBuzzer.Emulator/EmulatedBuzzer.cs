@@ -13,6 +13,9 @@ public interface IEmulatedBuzzer : IAsyncDisposable
     /// <summary>The latest state from the gateway. Unassigned until the first one arrives.</summary>
     BuzzerState State { get; }
 
+    /// <summary>Whether any state has arrived. If not, the buzzer may be in a game without knowing it.</summary>
+    bool HasState { get; }
+
     /// <summary>Called after each new state, from any thread.</summary>
     event Action<BuzzerState>? StateChanged;
 
@@ -28,6 +31,9 @@ public interface IEmulatedBuzzer : IAsyncDisposable
 /// <summary>Creates emulated buzzers.</summary>
 public interface IEmulatedBuzzerFactory
 {
+    /// <summary>The IDs that have a certificate, in order. This is the most buzzers that there can be.</summary>
+    IReadOnlyList<string> Ids { get; }
+
     /// <summary>Creates the buzzer with this ID, which must have a certificate.</summary>
     IEmulatedBuzzer Create(string buzzerId);
 }
@@ -36,6 +42,14 @@ public interface IEmulatedBuzzerFactory
 public sealed class EmulatedBuzzerFactory(IOptions<EmulatorSettings> settings, ILoggerFactory loggers)
     : IEmulatedBuzzerFactory
 {
+    // The folder also holds the emulator's own certificate.
+    public IReadOnlyList<string> Ids { get; } =
+    [
+        .. Directory.EnumerateDirectories(settings.Value.CertificatesPath, "web-*")
+            .Select(folder => Path.GetFileName(folder)!)
+            .Order(StringComparer.Ordinal),
+    ];
+
     public IEmulatedBuzzer Create(string buzzerId)
     {
         var certificates = ServiceCertificates.Load(Path.Combine(settings.Value.CertificatesPath, buzzerId));
@@ -51,14 +65,18 @@ public sealed class EmulatedBuzzerFactory(IOptions<EmulatorSettings> settings, I
 public sealed partial class EmulatedBuzzer(string id, IBrokerConnection broker, ILogger<EmulatedBuzzer> logger)
     : IEmulatedBuzzer
 {
+    private static readonly Current Unknown = new(BuzzerState.Unassigned, 0);
+
     // Replaced as a whole, so that a press never combines one round's ID with another's opening time.
-    private volatile Current _current = new(BuzzerState.Unassigned, 0);
+    private volatile Current _current = Unknown;
 
     public event Action<BuzzerState>? StateChanged;
 
     public string Id => id;
 
     public BuzzerState State => _current.State;
+
+    public bool HasState => _current != Unknown;
 
     public Task RunAsync(CancellationToken cancellationToken) =>
         broker.RunAsync(OnMessage, () => { }, cancellationToken);

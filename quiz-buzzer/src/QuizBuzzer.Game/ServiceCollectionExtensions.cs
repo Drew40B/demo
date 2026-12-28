@@ -71,6 +71,7 @@ public static partial class ServiceCollectionExtensions
     public static void MapGameApi(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGrpcService<PressApi>().RequireAuthorization(CallerAccess.SubmitPresses);
+        endpoints.MapGrpcService<BuzzerApi>().RequireAuthorization(CallerAccess.ReportBuzzers);
         endpoints.MapGrpcService<HostApi>().RequireAuthorization(CallerAccess.ControlGames);
         endpoints.MapGrpcService<UpdateApi>().RequireAuthorization(CallerAccess.WatchGames);
     }

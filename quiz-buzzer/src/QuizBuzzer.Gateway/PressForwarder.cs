@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Grpc.Core;
 using QuizBuzzer.Contracts;
@@ -19,17 +20,23 @@ public interface IPressForwarder
 /// <remarks>
 /// The reply is only logged. Buzzers learn the result from their next state, which also reaches the losers. A press
 /// that fails is not tried again: if it was not recorded, the round is still open and the player can press again.
+/// Each buzzer can have only a few presses on their way, so that a faulty one cannot crowd out the others.
 /// </remarks>
 public sealed partial class PressForwarder(PressService.PressServiceClient game, ILogger<PressForwarder> logger)
     : IPressForwarder
 {
     private const int MaxAtOnce = 32;
+    // More than one, because a press can still be on its way when the next round opens.
+    private const int MaxFromOneBuzzer = 3;
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(3);
 
-    // Limited, so that a faulty buzzer that never stops pressing cannot use up the memory.
+    // How many more presses each buzzer may have on their way.
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _allowances = new();
+
+    // Limited as a last resort. The allowances keep it far from full.
     private readonly Channel<(string BuzzerId, PressMessage Press)> _waiting =
         Channel.CreateBounded<(string, PressMessage)>(
-            new BoundedChannelOptions(1000) { FullMode = BoundedChannelFullMode.DropWrite });
+            new BoundedChannelOptions(1000));
 
     public void OnPress(string buzzerId, BrokerMessage message)
     {
@@ -42,9 +49,13 @@ public sealed partial class PressForwarder(PressService.PressServiceClient game,
         {
             LogIgnored(buzzerId, "it is not valid");
         }
-        else
+        else if (!AllowanceOf(buzzerId).Wait(0))
         {
-            _waiting.Writer.TryWrite((buzzerId, press));
+            LogTooMany(buzzerId);
+        }
+        else if (!_waiting.Writer.TryWrite((buzzerId, press)))
+        {
+            AllowanceOf(buzzerId).Release();
         }
     }
 
@@ -60,6 +71,9 @@ public sealed partial class PressForwarder(PressService.PressServiceClient game,
             // The service is stopping.
         }
     }
+
+    private SemaphoreSlim AllowanceOf(string buzzerId) =>
+        _allowances.GetOrAdd(buzzerId, _ => new(MaxFromOneBuzzer));
 
     private async ValueTask SendAsync((string BuzzerId, PressMessage Press) item, CancellationToken cancellationToken)
     {
@@ -80,6 +94,10 @@ public sealed partial class PressForwarder(PressService.PressServiceClient game,
         {
             LogFailed(buzzerId, press.RoundId, e.Status);
         }
+        finally
+        {
+            AllowanceOf(buzzerId).Release();
+        }
     }
 
     [LoggerMessage(LogLevel.Information, "Press from {BuzzerId} in round {RoundId}: {Outcome}")]
@@ -87,6 +105,10 @@ public sealed partial class PressForwarder(PressService.PressServiceClient game,
 
     [LoggerMessage(LogLevel.Warning, "Press from {BuzzerId} in round {RoundId} was lost: {Status}")]
     private partial void LogFailed(string buzzerId, string roundId, Status status);
+
+    // Not shown by default, because a faulty buzzer would also fill the log.
+    [LoggerMessage(LogLevel.Debug, "Press from {BuzzerId} was ignored because its earlier ones are still being sent")]
+    private partial void LogTooMany(string buzzerId);
 
     [LoggerMessage(LogLevel.Warning, "Press from {BuzzerId} was ignored because {Reason}")]
     private partial void LogIgnored(string buzzerId, string reason);
